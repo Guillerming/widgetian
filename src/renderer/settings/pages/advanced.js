@@ -10,8 +10,11 @@ export const advancedPage = (ctx) => {
   const message = h("p", { class: "help", role: "status" });
   const applyJson = () => {
     try {
-      const next = normalizeConfig(JSON.parse(editor.value));
-      ctx.update(() => next);
+      const raw = JSON.parse(editor.value);
+      if (raw?.displays) throw new Error("Open config.json in an editor to change multiple displays.");
+      const next = normalizeConfig({ general: raw?.general, displays: [{ ...raw, id: 0 }] });
+      const { layout, wallpaper, widgets } = next.displays[0];
+      ctx.update(() => ({ general: next.general, layout, wallpaper, widgets }));
       message.textContent = "Applied.";
     } catch (error) {
       message.textContent = `Not valid JSON: ${error.message}`;
@@ -19,7 +22,7 @@ export const advancedPage = (ctx) => {
   };
   return page(
     "Advanced",
-    "Everything lives in one JSON file. Edit it here or in any editor: Widgetian picks up changes as soon as the file is saved.",
+    "Edit this display and shared settings here. Open config.json to edit all displays in one file.",
     group("", row("config.json", h("button", { type: "button", class: "ghost", onClick: () => api.openConfigFile() }, "Open in editor"), { help: ctx.info.configFile })),
     h(
       "section",

@@ -18,7 +18,7 @@ const subscribe = (channel) => (listener) => {
 contextBridge.exposeInMainWorld("widgetian", {
   config: {
     get: () => call("config:get"),
-    save: (config) => call("config:save", config),
+    save: (before, after) => call("config:save", before, after),
     onChange: subscribe("config:changed"),
     onInvalid: subscribe("config:invalid"),
   },
@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld("widgetian", {
     testScript: (code) => call("status:test-script", code),
   },
   chooseImage: () => call("dialog:choose-image"),
+  chooseVideo: () => call("dialog:choose-video"),
   chooseFolder: (defaultPath) => call("dialog:choose-folder", defaultPath),
   openExternal: (url) => call("shell:open-external", url),
   openConfigFile: () => call("shell:open-config"),
@@ -49,6 +50,7 @@ contextBridge.exposeInMainWorld("widgetian", {
     onChange: subscribe("update:changed"),
   },
   setHotRects: (rects) => ipcRenderer.send("desktop:hot-rects", rects),
-  onDisplays: subscribe("displays:changed"),
+  identifyDisplay: () => call("display:identify"),
+  onDisplayName: subscribe("display:name"),
   onSettingsSection: subscribe("settings:section"),
 });

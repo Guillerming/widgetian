@@ -4,7 +4,7 @@ import { parseRange } from "../src/main/range.js";
 import { claudeActivity, codexActivity, usageWindow } from "../src/main/sources/ai-usage.js";
 import { pickPath, relativeTime, toneOfExitCode, toneOfHealthValue } from "../src/main/sources/checks.js";
 import { parseAccessories, parseBattery, parseBluetooth } from "../src/main/sources/power.js";
-import { latestSessions, parseShareUrl } from "../src/main/sources/umami.js";
+import { fillDays, latestSessions, parseShareUrl, visitsView } from "../src/main/sources/umami.js";
 import { placeLabel, positionArgument } from "../src/main/sources/place-name.js";
 import { summarize } from "../src/main/sources/weather.js";
 
@@ -121,6 +121,24 @@ describe("umami", () => {
     assert.ok(parseShareUrl("https://cloud.umami.is/share/abc123").apis[0].includes("umami.is"));
     assert.deepEqual(parseShareUrl("https://stats.example.com/share/xyz").apis, ["https://stats.example.com/api"]);
     assert.throws(() => parseShareUrl("https://example.com/"));
+  });
+
+  test("preserves Umami's calendar days and labels in a timezone behind UTC", () => {
+    const days = fillDays({
+      pageviews: [{ x: "2026-03-08 00:00:00", y: 7 }, { x: "2026-03-10", y: 3 }],
+      sessions: [{ x: "2026-03-08T00:00:00.000Z", y: 4 }],
+    }, new Date("2026-03-07T08:00:00Z"), "America/Los_Angeles");
+    assert.equal(days.length, 14);
+    assert.deepEqual(days.slice(0, 4), [
+      { date: "2026-03-07", visitors: 0, views: 0 },
+      { date: "2026-03-08", visitors: 4, views: 7 },
+      { date: "2026-03-09", visitors: 0, views: 0 },
+      { date: "2026-03-10", visitors: 0, views: 3 },
+    ]);
+    const { chart } = visitsView({ days, active: 0, sessions: [] });
+    assert.equal(chart.labels[1], "8 Mar");
+    assert.equal(chart.value, 4);
+    assert.equal(chart.detail, "10 views");
   });
 
   test("latest sessions: newest first, live ones counting until now", () => {

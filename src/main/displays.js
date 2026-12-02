@@ -1,4 +1,5 @@
-// Which displays show the widgets. Pure: takes Electron's Display objects, so it is easy to test.
+// Display profiles and placement. All functions take display information as data.
+import { normalizeConfig } from "../shared/config.js";
 
 /**
  * Display ids can change when a monitor is plugged back in, so the chosen one is matched by id and
@@ -28,3 +29,77 @@ export const widgetsBounds = ({ bounds, workArea }) => ({
   width: workArea.width,
   height: bounds.y + bounds.height - workArea.y,
 });
+
+/** Match the last known ID first, then an unambiguous label among unmatched displays. */
+export const syncDisplayProfiles = (config, displays, primaryId) => {
+  if (!displays.length) return config;
+  if (!config.displays) {
+    const active = widgetDisplays(displays, primaryId, config.general);
+    const { general, layout, wallpaper, widgets } = config;
+    const profiles = displays.map(({ id, label }) => ({
+      id, label, layout, wallpaper, widgets: active.some((display) => display.id === id) ? widgets : [],
+    }));
+    // Preserve the intended setup when the chosen screen is unplugged during migration.
+    if (general.display === "one" && general.displayLabel && !displays.some(({ label }) => label === general.displayLabel)
+      && !displays.some(({ id }) => id === general.displayId)) {
+      profiles.push({ id: general.displayId, label: general.displayLabel, layout, wallpaper, widgets });
+    }
+    return normalizeConfig({ general, displays: profiles });
+  }
+
+  const profiles = [...config.displays];
+  const matched = new Set();
+  const unmatched = [];
+  for (const display of displays) {
+    const index = profiles.findIndex(({ id, label }, i) => !matched.has(i) && id === display.id && (!label || !display.label || label === display.label));
+    if (index < 0) unmatched.push(display);
+    else matched.add(index);
+  }
+  for (const { id, label } of unmatched) {
+    const byLabel = profiles.flatMap((entry, index) => entry.label === label && !matched.has(index) ? [index] : []);
+    if (label && byLabel.length === 1 && unmatched.filter((entry) => entry.label === label).length === 1) {
+      const index = byLabel[0];
+      profiles[index] = { ...profiles[index], id };
+      matched.add(index);
+    } else {
+      profiles.push({ id, label, wallpaper: { mode: "system" }, widgets: [] });
+      matched.add(profiles.length - 1);
+    }
+  }
+  // An unplugged screen and a newly connected one can temporarily share the last known ID.
+  // Put connected profiles first so renderer lookups always pick the connected screen.
+  const ordered = [...profiles.filter((_entry, i) => matched.has(i)), ...profiles.filter((_entry, i) => !matched.has(i))];
+  if (ordered.length === config.displays.length && ordered.every((entry, i) => entry === config.displays[i])) return config;
+  return normalizeConfig({ ...config, displays: ordered });
+};
+
+export const displayConfig = (config, id) => {
+  if (!config.displays) return config;
+  const { layout, wallpaper, widgets } = config.displays.find((entry) => entry.id === id) ?? config.displays[0] ?? normalizeConfig(null);
+  return { general: config.general, layout, wallpaper, widgets };
+};
+
+export const updateDisplayConfig = (config, id, update) => {
+  if (!config.displays) return update(config);
+  const index = config.displays.findIndex((entry) => entry.id === id);
+  if (index < 0) throw new Error("This display is disconnected.");
+  const { general, layout, wallpaper, widgets } = update(displayConfig(config, id));
+  const profiles = [...config.displays];
+  profiles[index] = { ...profiles[index], layout, wallpaper, widgets };
+  return { ...config, general, displays: profiles };
+};
+
+/** A desktop video needs a configured local source. */
+export const drawsWallpaper = ({ mode, videoPath }) =>
+  mode !== "system" && (mode !== "videos" || Boolean(videoPath));
+
+export const centeredBounds = ({ workArea }, maxWidth, maxHeight) => {
+  const width = Math.min(maxWidth, workArea.width);
+  const height = Math.min(maxHeight, workArea.height);
+  return {
+    x: workArea.x + Math.floor((workArea.width - width) / 2),
+    y: workArea.y + Math.floor((workArea.height - height) / 2),
+    width,
+    height,
+  };
+};

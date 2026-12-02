@@ -14,7 +14,11 @@
   <body>
     <aside id="sidebar" class="sidebar"></aside>
     <main class="main">
-      <div class="titlebar"><span id="save-state" class="save-state" role="status" aria-live="polite"></span></div>
+      <div class="titlebar">
+        <span id="display-title" class="display-title"></span>
+        <span id="save-state" class="save-state" role="status" aria-live="polite"></span>
+        <button id="identify-display" class="ghost small" type="button" title="Highlight the screen this window configures">Identify</button>
+      </div>
       <div id="content" class="content"></div>
     </main>
   </body>

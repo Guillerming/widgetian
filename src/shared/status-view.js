@@ -78,6 +78,7 @@ const BUILDERS = {
         live: raw.live === true,
         from: text(raw.from),
         to: text(raw.to),
+        ...(Array.isArray(raw.labels) && { labels: raw.labels.slice(-MAX_VALUES).map((value) => text(value, 80)) }),
         series: chartSeries(raw).filter((entry) => entry.values.length > 1),
         ...clickOf(raw),
       }))

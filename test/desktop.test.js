@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { emptiestColumn, createWidget, insertWidget, normalizeConfig } from "../src/shared/config.js";
 import { levelFor, planFor } from "../src/main/desktop-icons-plan.js";
-import { widgetDisplays, widgetsBounds } from "../src/main/displays.js";
+import { centeredBounds, displayConfig, drawsWallpaper, syncDisplayProfiles, updateDisplayConfig, widgetDisplays, widgetsBounds } from "../src/main/displays.js";
+import { mergeSettings } from "../src/shared/settings-merge.js";
 import { cleanRects, isInside } from "../src/main/hit-test.js";
 
 const displays = [
@@ -39,6 +40,12 @@ describe("widgetsBounds", () => {
     const display = { bounds: { x: -351, y: -1440, width: 2560, height: 1440 }, workArea: { x: -281, y: -1415, width: 2490, height: 1415 } };
     assert.deepEqual(widgetsBounds(display), { x: -281, y: -1415, width: 2490, height: 1415 });
   });
+});
+
+test("only a configured local video opens a desktop wallpaper window", () => {
+  assert.equal(drawsWallpaper({ mode: "videos", videoPath: "/sample.mp4" }), true);
+  assert.equal(drawsWallpaper({ mode: "videos", videoPath: "" }), false);
+  assert.equal(drawsWallpaper({ mode: "gradient" }), true);
 });
 
 describe("hit testing", () => {
@@ -91,5 +98,59 @@ describe("general and layout settings", () => {
     const order = inserted.widgets.filter((widget) => widget.column === 1).sort((x, y) => x.order - y.order).map((widget) => widget.id);
     assert.deepEqual(order, ["a", "n", "b"]);
     assert.equal(insertWidget(config, createWidget("weather", 1, 1, "n"), 2).widgets.find((widget) => widget.id === "n").order, 1);
+  });
+});
+
+describe("per-display configuration", () => {
+  test("migrates the former widget target and shared wallpaper", () => {
+    const legacy = normalizeConfig({
+      general: { display: "one", displayId: 2, displayLabel: "LS24A600U" },
+      layout: { columns: 3 },
+      wallpaper: { mode: "images", imagesFolder: "/pictures" },
+      widgets: [createWidget("clock", 2, 1, "clock")],
+    });
+    const first = syncDisplayProfiles(legacy, displays, 1);
+    assert.deepEqual(displayConfig(first, 1).widgets, []);
+    assert.deepEqual(displayConfig(first, 2).widgets.map(({ id }) => id), ["clock"]);
+    assert.equal(displayConfig(first, 1).wallpaper.imagesFolder, "/pictures");
+    assert.equal(displayConfig(first, 2).layout.columns, 3);
+    assert.equal(Object.hasOwn(first.general, "display"), false);
+  });
+
+  test("separates edits, keeps disconnected profiles, and matches an unambiguous returning display", () => {
+    const legacy = normalizeConfig({ general: { display: "all" }, widgets: [createWidget("todo", 1, 1, "todo")] });
+    const first = syncDisplayProfiles(legacy, displays, 1);
+    const edited = updateDisplayConfig(first, 2, (profile) => ({
+      ...profile, widgets: [], layout: { ...profile.layout, columns: 1 },
+    }));
+    assert.equal(displayConfig(edited, 1).widgets[0].id, "todo");
+    assert.equal(displayConfig(edited, 2).widgets.length, 0);
+    const unplugged = syncDisplayProfiles(edited, [displays[0]], 1);
+    const reconnected = syncDisplayProfiles(unplugged, [displays[0], { ...displays[1], id: 77 }, { id: 3, label: "New" }], 1);
+    assert.equal(displayConfig(reconnected, 77).layout.columns, 1);
+    assert.equal(displayConfig(reconnected, 3).wallpaper.mode, "system");
+    assert.equal(displayConfig(reconnected, 3).widgets.length, 0);
+  });
+
+  test("edits from a stale window preserve unrelated shared settings and desktop widget state", () => {
+    const before = normalizeConfig({ widgets: [createWidget("todo", 1, 1, "todo")] });
+    const current = {
+      ...before, general: { ...before.general, locale: "es" },
+      widgets: [{ ...before.widgets[0], settings: { ...before.widgets[0].settings, items: [{ text: "Buy milk" }] } }],
+    };
+    const after = {
+      ...before, general: { ...before.general, timeFormat: "12h" },
+      widgets: [{ ...before.widgets[0], column: 2 }],
+    };
+    const merged = mergeSettings(current, before, after);
+    assert.equal(merged.general.timeFormat, "12h");
+    assert.equal(merged.general.locale, "es");
+    assert.equal(merged.widgets[0].column, 2);
+    assert.deepEqual(merged.widgets[0].settings.items, [{ text: "Buy milk" }]);
+  });
+
+  test("settings are centered on their display even if it is above or left of the primary", () => {
+    const secondary = { workArea: { x: -1200, y: -300, width: 1200, height: 680 } };
+    assert.deepEqual(centeredBounds(secondary, 1000, 740), { x: -1100, y: -300, width: 1000, height: 680 });
   });
 });

@@ -1,22 +1,20 @@
 // The wallpaper window (one per display, under the Finder's icons):
 //   gradient → an animated mesh gradient (Paper Shaders) that cross-fades between themes;
-//   images   → a folder of pictures, changing every few minutes with an optional effect; each effect
-//              has its own entrance (see wallpaper.css).
+//   images and videos → a local file or folder with a configurable transition.
 import { gradientOf } from "../../shared/wallpaper-themes.js";
 import { h } from "../shared/dom.js";
 import { blendUniforms, easeInOutCubic, lerp } from "./blend.js";
+import { createMediaWallpaper } from "./media.js";
 import { meshUniforms } from "./mesh.js";
 import { ShaderMount } from "./vendor/paper-shaders/shader-mount.js";
 import { meshGradientFragmentShader } from "./vendor/paper-shaders/shaders/mesh-gradient.js";
 
 const api = window.widgetian;
 const TRANSITION_MS = 1600;
-const IMAGE_FADE_MS = 1800;
-// The picture underneath goes a little after the new one is fully in, never before.
-const REMOVE_MARGIN_MS = 300;
 const MAX_PIXEL_COUNT = 1200 * 1200 * 2;
 const stage = document.getElementById("stage");
 
+const media = createMediaWallpaper(stage, api);
 let wallpaper = null;
 let onBattery = false;
 
@@ -77,103 +75,29 @@ const stopGradient = () => {
   shown = null;
 };
 
-// ---------- images ----------
-let images = [];
-let imageIndex = -1;
-let imageTimer = null;
-/** Each start gets a number, so an answer that arrives late (another folder by now) is ignored. */
-let imageRun = 0;
-
-const setLook = (layer, settings) => {
-  layer.dataset.effect = settings.imageEffect;
-  layer.dataset.breathe = String(settings.imageBreathing);
-};
-
-/** The new picture enters with its effect's animation (wallpaper.css) over the one before. */
-const addImageLayer = (layer) => {
-  setLook(layer, wallpaper);
-  stage.style.setProperty("--image-fade", `${IMAGE_FADE_MS}ms`);
-  stage.append(layer);
-  // Drop what was there once the new picture is in.
-  setTimeout(() => {
-    while (layer.parentNode === stage && layer.previousSibling) layer.previousSibling.remove();
-  }, IMAGE_FADE_MS + REMOVE_MARGIN_MS);
-};
-
-/** The next picture that loads; one that does not (broken, unsupported) is skipped. */
-const showNextImage = (run, attempts = images.length) => {
-  if (run !== imageRun || attempts <= 0) return;
-  imageIndex = (imageIndex + 1) % images.length;
-  const img = h("img", { alt: "", src: `media://image/${images[imageIndex].id}` });
-  // The second copy, more blurred, fades in and out over the first for the breathing blur.
-  const soft = h("img", { alt: "", class: "soft", src: img.src });
-  img.addEventListener("load", () => run === imageRun && addImageLayer(h("div", { class: "layer image" }, img, soft)));
-  img.addEventListener("error", () => showNextImage(run, attempts - 1));
-};
-
-const scheduleImages = () => {
-  clearInterval(imageTimer);
-  const run = imageRun;
-  imageTimer = setInterval(() => showNextImage(run), wallpaper.imageMinutes * 60 * 1000);
-};
-
-const stopImages = () => {
-  imageRun += 1;
-  clearInterval(imageTimer);
-  imageTimer = null;
-};
-
-const startImages = async () => {
-  stopImages();
-  const run = imageRun;
-  // The folder comes from config.json in the main process; the page only asks for "the images".
-  const result = await api.source("images", {}).catch(() => ({ images: [] }));
-  if (run !== imageRun) return;
-  images = [...result.images].sort(() => Math.random() - 0.5);
-  imageIndex = -1;
-  if (images.length === 0) {
-    stage.replaceChildren(h("div", { class: "layer empty" }));
-    return;
-  }
-  showNextImage(run);
-  scheduleImages();
-};
-
-// ---------- switching ----------
-const applyGradient = (next, previous) => {
-  if (previous?.mode === "gradient" && shader) return fadeGradient(next);
-  stopImages();
-  return startGradient(next);
-};
-
-const applyImages = (next, previous) => {
-  if (previous?.mode !== "images" || previous.imagesFolder !== next.imagesFolder) {
-    stopGradient();
-    return startImages();
-  }
-  // The same pictures: change only what changed, without starting over.
-  if (previous.imageEffect !== next.imageEffect || previous.imageBreathing !== next.imageBreathing) {
-    for (const layer of stage.querySelectorAll(".layer.image")) setLook(layer, next);
-  }
-  if (previous.imageMinutes !== next.imageMinutes && images.length > 0) scheduleImages();
-  return undefined;
-};
-
-const apply = async (next) => {
+const apply = (next) => {
   const previous = wallpaper;
   wallpaper = next;
-  if (next.mode === "gradient") return applyGradient(next, previous);
-  if (next.mode === "images") return applyImages(next, previous);
+  if (next.mode === "gradient") {
+    if (shader) {
+      const gradientOptions = ({ theme, customThemes, speed, pauseOnBattery }) => JSON.stringify([theme, customThemes, speed, pauseOnBattery]);
+      if (gradientOptions(previous) !== gradientOptions(next)) fadeGradient(next);
+      return;
+    }
+    media.stop();
+    return startGradient(next);
+  }
   stopGradient();
-  stopImages();
+  if (next.mode === "images" || next.mode === "videos") return media.apply(next);
+  media.stop();
   return stage.replaceChildren();
 };
 
 const start = async () => {
   const [config, info] = await Promise.all([api.config.get(), api.appInfo()]);
   onBattery = info.onBattery;
-  await apply(config.wallpaper);
   api.config.onChange((next) => apply(next.wallpaper));
+  await apply(config.wallpaper);
   api.wallpaper.onBattery((value) => {
     onBattery = value;
     if (wallpaper?.mode === "gradient" && shader) fadeGradient(wallpaper);

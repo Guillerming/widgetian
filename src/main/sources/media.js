@@ -8,11 +8,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { app } from "electron";
 import { parseFile } from "music-metadata";
-import { clearMedia, registerMedia } from "../protocols.js";
+import { registerMedia } from "../protocols.js";
 import { expandHome } from "./ai-usage.js";
 
 const AUDIO = new Set([".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus"]);
 const IMAGES = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif"]);
+const VIDEOS = new Set([".mp4", ".m4v", ".mov", ".webm", ".ogv"]);
+const WALLPAPER_TYPES = { image: IMAGES, video: VIDEOS };
 const LOGOS = new Set([...IMAGES, ".svg"]);
 const MAX_FILES = 20000;
 const TAG_READS_IN_PARALLEL = 8;
@@ -22,12 +24,12 @@ const tokenOf = (file) => createHash("sha1").update(file).digest("hex").slice(0,
 /** Files under `folder` (recursive) whose extension is in `extensions`, sorted by path. */
 export const listFiles = async (folder, extensions) => {
   const root = path.resolve(expandHome(folder));
-  const entries = await fs.promises.readdir(root, { recursive: true });
+  const entries = await fs.promises.readdir(root, { recursive: true, withFileTypes: true });
   return entries
-    .filter((entry) => extensions.has(path.extname(entry).toLowerCase()) && !path.basename(entry).startsWith("."))
-    .slice(0, MAX_FILES)
-    .map((entry) => path.join(root, entry))
-    .sort((a, b) => a.localeCompare(b));
+    .filter((entry) => entry.isFile() && extensions.has(path.extname(entry.name).toLowerCase()) && !entry.name.startsWith("."))
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .sort((a, b) => a.localeCompare(b))
+    .slice(0, MAX_FILES);
 };
 
 const cacheFile = () => path.join(app.getPath("userData"), "music-library.json");
@@ -74,6 +76,16 @@ const mapLimited = async (items, limit, task) => {
 };
 
 const scans = new Map();
+let saveCache = Promise.resolve();
+const saveTracks = (tracks) => {
+  const write = saveCache.then(async () => {
+    const cache = readCache();
+    for (const track of tracks) cache.set(track.path, track);
+    await fs.promises.writeFile(cacheFile(), JSON.stringify([...cache.values()]));
+  });
+  saveCache = write.catch(() => {});
+  return write;
+};
 
 const scanLibrary = async (folder) => {
   const files = await listFiles(folder, AUDIO);
@@ -83,7 +95,7 @@ const scanLibrary = async (folder) => {
     const cached = cache.get(file);
     return cached && cached.mtime === stat.mtimeMs ? cached : readTags(file, stat);
   });
-  await fs.promises.writeFile(cacheFile(), JSON.stringify(tracks));
+  await saveTracks(tracks);
   return tracks;
 };
 
@@ -97,7 +109,6 @@ export const readMusicLibrary = async ({ folder }) => {
   } catch (error) {
     return { tracks: [], error: error.code === "ENOENT" ? "The music folder does not exist." : "Can't read the music folder." };
   }
-  clearMedia("track");
   return {
     tracks: tracks.map((track) => {
       const id = tokenOf(track.path);
@@ -116,29 +127,37 @@ export const readLogo = async ({ file }) => {
   return { url: `media://logo/${id}` };
 };
 
-/** How many pictures a folder has, for the settings window. */
-export const countImages = async ({ folder }) => {
+const wallpaperFiles = async (location, wallpaperKind) => {
+  const extensions = Object.hasOwn(WALLPAPER_TYPES, wallpaperKind) ? WALLPAPER_TYPES[wallpaperKind] : null;
+  if (!extensions) throw new Error("Unknown wallpaper type.");
+  if (!location) return [];
+  const file = path.resolve(expandHome(location));
+  const stat = await fs.promises.stat(file);
+  if (stat.isDirectory()) return listFiles(file, extensions);
+  if (stat.isFile() && extensions.has(path.extname(file).toLowerCase())) return [file];
+  throw new Error("Unsupported wallpaper file.");
+};
+
+export const countWallpaper = async ({ location, wallpaperKind }) => {
   try {
-    return { images: (await listFiles(folder, IMAGES)).length };
+    return { count: (await wallpaperFiles(location, wallpaperKind)).length };
   } catch (error) {
-    return { images: 0, error: error.code === "ENOENT" ? "That folder does not exist." : "Can't read that folder." };
+    return { count: 0, error: error.code === "ENOENT" ? "This file or folder does not exist." : error.code ? "Can’t read this file or folder." : error.message };
   }
 };
 
-/** @param {{ folder: string }} params → { images: [{ id, name }] } */
-export const readWallpaperImages = async ({ folder }) => {
-  if (!folder) return { images: [] };
+/** Registers every file first, so another display's scan never invalidates active video streams. */
+export const readWallpaperMedia = async ({ location, wallpaperKind }) => {
   try {
-    const files = await listFiles(folder, IMAGES);
-    clearMedia("image");
+    const files = await wallpaperFiles(location, wallpaperKind);
     return {
-      images: files.map((file) => {
+      media: files.map((file) => {
         const id = tokenOf(file);
-        registerMedia("image", id, file);
-        return { id, name: path.basename(file) };
+        registerMedia(wallpaperKind, id, file);
+        return `media://${wallpaperKind}/${id}`;
       }),
     };
   } catch {
-    return { images: [], error: "Can't read the wallpaper folder." };
+    return { media: [], error: "Can’t read the wallpaper file or folder." };
   }
 };

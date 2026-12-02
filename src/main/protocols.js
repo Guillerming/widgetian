@@ -30,20 +30,24 @@ const MIME = {
   ".wav": "audio/wav",
   ".ogg": "audio/ogg",
   ".opus": "audio/ogg",
+  ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".mov": "video/quicktime",
+  ".webm": "video/webm",
+  ".ogv": "video/ogg",
 };
 
 const mimeOf = (file) => MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
 
 /** token → absolute path, per kind. Sources fill these; nothing else can be served. */
-const mediaFiles = { track: new Map(), image: new Map(), logo: new Map() };
+const mediaFiles = { track: new Map(), image: new Map(), video: new Map(), logo: new Map() };
 
 export const registerMedia = (kind, token, file) => mediaFiles[kind].set(token, file);
-export const clearMedia = (kind) => mediaFiles[kind].clear();
 
 export const registerSchemes = () => {
   protocol.registerSchemesAsPrivileged([
     { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
-    { scheme: "media", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+    { scheme: "media", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
   ]);
 };
 
@@ -75,6 +79,8 @@ const serveMedia = async (request) => {
     return notFound();
   }
   const headers = { "content-type": mimeOf(file), "accept-ranges": "bytes" };
+  // The wallpaper renderer can use locally registered video frames as a WebGL texture.
+  if (url.host === "video") headers["access-control-allow-origin"] = APP_URL;
   const range = parseRange(request.headers.get("range"), size);
   if (range) {
     const stream = fs.createReadStream(file, range);

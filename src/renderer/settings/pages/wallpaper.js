@@ -2,7 +2,7 @@ import { IMAGE_EFFECTS } from "../../../shared/config.js";
 import { DEFAULT_THEME_ID, MAX_CUSTOM_THEMES, gradientOf, gradientsOf } from "../../../shared/wallpaper-themes.js";
 import { h, icon, replace } from "../../shared/dom.js";
 import { ICONS } from "../../shared/ui.js";
-import { renderField, row, segmented, select, toggle } from "../fields.js";
+import { row, segmented, select, toggle } from "../fields.js";
 import { group, numberBox, page, updatePart } from "../kit.js";
 
 const api = window.widgetian;
@@ -15,13 +15,13 @@ const swatchBackground = ([first, second, third, base]) =>
     base,
   ].join(", ");
 
-const EFFECT_LABELS = { none: "None", dim: "Dim", blur: "Blur", drift: "Slow drift" };
+const EFFECT_LABELS = { none: "Cross-fade", dim: "Dim", blur: "Blur", drift: "Slow drift" };
 // Each effect brings its own way of changing pictures.
 const EFFECT_HELP = {
-  none: "Pictures cross-fade.",
-  dim: "Darker pictures, so widgets stand out. A new picture rises out of the dark.",
-  blur: "Soft, out-of-focus pictures. A new picture comes into focus as it appears.",
-  drift: "Pictures move and zoom very slowly. A new picture settles in from a little closer.",
+  none: "Cross-fades between files.",
+  dim: "Each new file fades in from dark.",
+  blur: "Each new file comes into focus as it appears.",
+  drift: "The next file zooms out slightly as it appears, then slowly drifts.",
 };
 
 const newThemeId = () => `custom-${Math.random().toString(36).slice(2, 10)}`;
@@ -149,65 +149,96 @@ const gradientGroup = (ctx, set) => {
   );
 };
 
-/** How many pictures the chosen folder has, so an empty or unreadable folder is not a mystery. */
-const folderStatus = (folder) => {
+const sourceField = (kind, path, set) => {
+  const video = kind === "video";
+  const label = video ? "video" : "picture";
   const status = h("p", { class: "help", role: "status" });
-  const show = async (path) => {
-    if (!path) return replace(status, "Choose a folder with pictures.");
-    replace(status, "Looking for pictures…");
-    const { images, error } = await api.source("count-images", { folder: path }).catch((problem) => ({ images: 0, error: problem.message }));
-    return replace(status, error ?? (images === 1 ? "1 picture." : `${images} pictures.`));
+  let revision = 0;
+  const show = async (location) => {
+    const run = ++revision;
+    if (!location) return replace(status, `Choose a ${label} or a folder.`);
+    replace(status, `Looking for ${label}s…`);
+    const { count, error } = await api.source("count-wallpaper", { location, wallpaperKind: kind }).catch((problem) => ({ error: problem.message }));
+    if (run === revision) replace(status, error ?? (count === 1 ? `1 ${label}.` : `${count} ${label}s.`));
   };
-  show(folder);
-  return { element: status, show };
+  const change = (location) => {
+    input.value = location;
+    set(location);
+    show(location);
+  };
+  const browse = async (choose) => {
+    try {
+      const selection = await choose();
+      if (selection) change(selection);
+    } catch (error) {
+      replace(status, error.message);
+    }
+  };
+  const button = (text, choose) => h("button", { type: "button", class: "ghost small", onClick: () => browse(choose) }, text);
+  const input = h("input", { type: "text", value: path, spellcheck: false, "aria-label": "File or folder path", onChange: () => change(input.value.trim()) });
+  show(path);
+  return row("File or folder", h("div", {},
+    h("div", { class: "with-button" }, input, button("File…", video ? api.chooseVideo : api.chooseImage), button("Folder…", () => api.chooseFolder(input.value))),
+    status,
+  ));
 };
 
-const imagesGroup = (ctx, set) => {
-  const settings = ctx.config.wallpaper;
-  const status = folderStatus(settings.imagesFolder);
-  const chooseFolder = (imagesFolder) => {
-    set({ imagesFolder });
-    status.show(imagesFolder);
-  };
+const projectionModes = [
+  { value: "flat", label: "Flat" },
+  { value: "360", label: "360°" },
+];
+
+const mediaGroup = (settings, set, kind) => {
+  const video = kind === "video";
+  const path = video ? "videoPath" : "imagesFolder";
+  const effect = `${kind}Effect`;
+  const shuffle = `${kind}Shuffle`;
+  const breathing = `${kind}Breathing`;
   return group(
-    "Images",
-    renderField(
-      { key: "imagesFolder", label: "Folder", type: "folder", help: "jpg, png, webp, avif or gif, subfolders included." },
-      settings.imagesFolder,
-      chooseFolder,
-      status.element,
-    ),
-    row("Change every", numberBox(settings.imageMinutes, 1, 1440, (imageMinutes) => set({ imageMinutes })), { help: "Minutes." }),
+    video ? "Local video" : "Images",
+    sourceField(kind, settings[path], (value) => set({ [path]: value })),
+    video ? row("Projection", segmented(settings.videoProjection, projectionModes, (videoProjection) => {
+      set({ videoProjection }, { structural: true });
+    }, "Video projection"), { help: "Choose 360° for equirectangular videos." }) : null,
+    video && settings.videoProjection === "360" ? row("Rotate camera", toggle(settings.videoRotate, (videoRotate) => set({ videoRotate })), {
+      help: "Slowly turns the view while the video plays.",
+    }) : null,
+    video
+      ? row("Sound", toggle(!settings.videoMuted, (sound) => set({ videoMuted: !sound })))
+      : row("Change every", numberBox(settings.imageMinutes, 1, 1440, (imageMinutes) => set({ imageMinutes })), { help: "Minutes." }),
+    video ? row("Loop", toggle(settings.videoLoop, (videoLoop) => set({ videoLoop })), { help: "Repeat the file or folder." }) : null,
+    row("Shuffle", toggle(settings[shuffle], (value) => set({ [shuffle]: value })), { help: "Randomise the order of files in the folder." }),
     row(
-      "Effect",
+      "Transition",
       select(
-        settings.imageEffect,
-        IMAGE_EFFECTS.map((effect) => ({ value: effect, label: EFFECT_LABELS[effect] })),
-        (imageEffect) => set({ imageEffect }, { structural: true }),
+        settings[effect],
+        IMAGE_EFFECTS.map((value) => ({ value, label: EFFECT_LABELS[value] })),
+        (value) => set({ [effect]: value }, { structural: true }),
       ),
-      { help: EFFECT_HELP[settings.imageEffect] },
+      { help: EFFECT_HELP[settings[effect]] },
     ),
-    settings.imageEffect === "blur"
-      ? row("Breathing", toggle(settings.imageBreathing, (imageBreathing) => set({ imageBreathing })), {
-          help: "The blur slowly deepens and eases, as if the picture breathed.",
-        })
-      : null,
+    row("Breathing", toggle(settings[breathing], (value) => set({ [breathing]: value })), {
+      help: "The background slowly zooms in and out. Dim and Blur also vary in intensity.",
+    }),
   );
 };
 
 export const wallpaperPage = (ctx) => {
-  const { mode } = ctx.config.wallpaper;
+  const settings = ctx.config.wallpaper;
+  const { mode } = settings;
   const set = (values, options) => updatePart(ctx, "wallpaper", values, options);
   const modes = [
     { value: "system", label: "System" },
     { value: "gradient", label: "Gradient" },
     { value: "images", label: "Images" },
+    { value: "videos", label: "Videos" },
   ];
   return page(
     "Wallpaper",
-    "Widgetian can draw its own wallpaper on every display. With System, macOS shows the one you chose in System Settings, untouched.",
+    "Choose what this display shows behind its widgets.",
     group("", row("Wallpaper", segmented(mode, modes, (next) => set({ mode: next }, { structural: true }), "Wallpaper"))),
     mode === "gradient" ? gradientGroup(ctx, set) : null,
-    mode === "images" ? imagesGroup(ctx, set) : null,
+    mode === "images" ? mediaGroup(settings, set, "image") : null,
+    mode === "videos" ? mediaGroup(settings, set, "video") : null,
   );
 };

@@ -7,7 +7,7 @@ import { CATALOG } from "./catalog.js";
 import { normalizeStatusSettings } from "./status-config.js";
 import { DEFAULT_THEME_ID, MAX_CUSTOM_THEMES, THEMES, isCustomThemeId } from "./wallpaper-themes.js";
 
-export const CONFIG_VERSION = 1;
+export const CONFIG_VERSION = 2;
 export const MAX_COLUMNS = 8;
 
 const DEFAULT_GENERAL = {
@@ -23,7 +23,7 @@ const DEFAULT_GENERAL = {
 };
 const DEFAULT_LAYOUT = { columns: 5, edge: 24, gap: 12 };
 // "system": no wallpaper of Widgetian's, so macOS shows its own (called "off" before 0.2.2).
-export const WALLPAPER_MODES = ["system", "gradient", "images"];
+export const WALLPAPER_MODES = ["system", "gradient", "images", "videos"];
 export const IMAGE_EFFECTS = ["none", "dim", "blur", "drift"];
 const DEFAULT_WALLPAPER = {
   mode: "gradient",
@@ -37,8 +37,16 @@ const DEFAULT_WALLPAPER = {
   imagesFolder: "",
   imageMinutes: 30,
   imageEffect: "none",
-  // With the blur effect: the blur slowly deepens and eases.
+  imageShuffle: true,
   imageBreathing: true,
+  videoPath: "",
+  videoMuted: true,
+  videoLoop: true,
+  videoShuffle: false,
+  videoEffect: "none",
+  videoBreathing: true,
+  videoProjection: "flat",
+  videoRotate: true,
   pauseOnBattery: false,
 };
 
@@ -143,7 +151,30 @@ const normalizeWallpaper = (raw) => {
     imageMinutes: clamp(given.imageMinutes, 1, 24 * 60, DEFAULT_WALLPAPER.imageMinutes),
     imageEffect: oneOf(given.imageEffect, IMAGE_EFFECTS, DEFAULT_WALLPAPER.imageEffect),
     imageBreathing: given.imageBreathing !== false,
+    imageShuffle: given.imageShuffle !== false,
+    videoPath: text(given.videoPath),
+    videoMuted: given.videoMuted !== false,
+    videoLoop: given.videoLoop !== false,
+    videoShuffle: given.videoShuffle === true,
+    videoEffect: oneOf(given.videoEffect, IMAGE_EFFECTS, DEFAULT_WALLPAPER.videoEffect),
+    videoBreathing: given.videoBreathing !== false,
+    videoProjection: oneOf(given.videoProjection, ["flat", "360"], DEFAULT_WALLPAPER.videoProjection),
+    videoRotate: (given.videoRotate ?? given.youtubeRotate) !== false,
     pauseOnBattery: given.pauseOnBattery === true,
+  };
+};
+
+const normalizeProfile = (given, starter = false) => {
+  const layout = isObject(given.layout) ? given.layout : {};
+  const columns = clamp(layout.columns, 1, MAX_COLUMNS, DEFAULT_LAYOUT.columns);
+  return {
+    layout: {
+      columns,
+      edge: clamp(layout.edge, 0, 200, DEFAULT_LAYOUT.edge),
+      gap: clamp(layout.gap, 0, 100, DEFAULT_LAYOUT.gap),
+    },
+    wallpaper: normalizeWallpaper(given.wallpaper),
+    widgets: Array.isArray(given.widgets) ? normalizeWidgets(given.widgets, columns) : starter ? defaultConfig().widgets : [],
   };
 };
 
@@ -154,8 +185,14 @@ const normalizeWallpaper = (raw) => {
 export const normalizeConfig = (raw) => {
   const given = isObject(raw) ? raw : {};
   const general = isObject(given.general) ? given.general : {};
-  const layout = isObject(given.layout) ? given.layout : {};
-  const columns = clamp(layout.columns, 1, MAX_COLUMNS, DEFAULT_LAYOUT.columns);
+  const migrated = Array.isArray(given.displays);
+  const scope = migrated
+    ? { displays: given.displays.filter((entry) => isObject(entry) && Number.isSafeInteger(entry.id)).map((entry) => ({
+        id: entry.id,
+        label: text(entry.label),
+        ...normalizeProfile(entry),
+      })) }
+    : normalizeProfile(given, true);
   return {
     version: CONFIG_VERSION,
     general: {
@@ -164,17 +201,13 @@ export const normalizeConfig = (raw) => {
       openAtLogin: general.openAtLogin !== false,
       hideDesktopIcons: general.hideDesktopIcons === true,
       checkForUpdates: general.checkForUpdates !== false,
-      display: oneOf(general.display, ["primary", "all", "one"], DEFAULT_GENERAL.display),
-      displayId: Number.isFinite(general.displayId) ? general.displayId : DEFAULT_GENERAL.displayId,
-      displayLabel: text(general.displayLabel),
+      ...(!migrated && {
+        display: oneOf(general.display, ["primary", "all", "one"], DEFAULT_GENERAL.display),
+        displayId: Number.isFinite(general.displayId) ? general.displayId : DEFAULT_GENERAL.displayId,
+        displayLabel: text(general.displayLabel),
+      }),
     },
-    layout: {
-      columns,
-      edge: clamp(layout.edge, 0, 200, DEFAULT_LAYOUT.edge),
-      gap: clamp(layout.gap, 0, 100, DEFAULT_LAYOUT.gap),
-    },
-    wallpaper: normalizeWallpaper(given.wallpaper),
-    widgets: Object.hasOwn(given, "widgets") ? normalizeWidgets(given.widgets, columns) : defaultConfig().widgets,
+    ...scope,
   };
 };
 

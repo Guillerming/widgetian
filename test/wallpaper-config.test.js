@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { normalizeConfig } from "../src/shared/config.js";
 import { DEFAULT_THEME_ID, gradientOf, gradientsOf } from "../src/shared/wallpaper-themes.js";
+import { mediaOrder } from "../src/renderer/wallpaper/playlist.js";
 
 const wallpaperOf = (wallpaper) => normalizeConfig({ wallpaper }).wallpaper;
 const COLORS = ["#2c90dd", "#2931a8", "#3a2682", "#5d8dcb"];
@@ -56,5 +57,45 @@ describe("images", () => {
   test("breathing blur is on unless turned off", () => {
     assert.equal(wallpaperOf({}).imageBreathing, true);
     assert.equal(wallpaperOf({ imageBreathing: false }).imageBreathing, false);
+  });
+});
+
+describe("wallpaper videos", () => {
+  test("supports a video path and keeps different settings from pictures", () => {
+    const { wallpaper } = normalizeConfig({ wallpaper: { mode: "videos", videoPath: "/movies", videoLoop: false, videoMuted: false, imageShuffle: false } });
+    assert.equal(wallpaper.mode, "videos");
+    assert.equal(wallpaper.videoPath, "/movies");
+    assert.equal(wallpaper.videoLoop, false);
+    assert.equal(wallpaper.videoMuted, false);
+    assert.equal(wallpaper.videoBreathing, true);
+    assert.equal(wallpaper.imageShuffle, false);
+  });
+
+  test("shuffle keeps every file and avoids repeating the last one immediately", () => {
+    const files = ["a", "b", "c"];
+    assert.deepEqual(mediaOrder(files, false), files);
+    const shuffled = mediaOrder(files, true, "b", () => 0);
+    assert.notEqual(shuffled[0], "b");
+    assert.deepEqual(shuffled.sort(), files);
+  });
+
+  test("defaults to flat projection and keeps rotation settings for spherical videos", () => {
+    const wallpaper = (raw) => normalizeConfig({ wallpaper: raw }).wallpaper;
+    assert.equal(wallpaper({}).videoProjection, "flat");
+    assert.equal(wallpaper({ videoProjection: "360" }).videoProjection, "360");
+    assert.equal(wallpaper({ videoProjection: "unsupported" }).videoProjection, "flat");
+    assert.equal(wallpaper({}).videoRotate, true);
+    assert.equal(wallpaper({ videoRotate: false }).videoRotate, false);
+  });
+
+  test("keeps local video paths from previews that also offered a YouTube player", () => {
+    const { wallpaper } = normalizeConfig({ wallpaper: {
+      mode: "videos", videoSource: "youtube", videoPath: "/clip.mp4",
+      youtubeUrl: "https://youtu.be/rgCL4aMuqbg", youtubeRotate: false,
+    } });
+    assert.equal(wallpaper.mode, "videos");
+    assert.equal(wallpaper.videoPath, "/clip.mp4");
+    assert.equal(wallpaper.videoRotate, false);
+    assert.equal(Object.hasOwn(wallpaper, "youtubeUrl"), false);
   });
 });

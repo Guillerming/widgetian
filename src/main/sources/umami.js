@@ -25,17 +25,18 @@ const getJson = async (url, headers = {}) => {
   return response.json();
 };
 
-const dayKey = (date, timeZone) => new Intl.DateTimeFormat("en-CA", { timeZone }).format(date);
-
-/** Umami only returns days with traffic: fill the rest with zeros. */
+// Umami already groups the buckets in the requested timezone. Its daily labels are calendar
+// dates (sometimes followed by a time), so applying the timezone again can shift them a day.
 export const fillDays = (series, firstDay, timeZone) => {
-  const byDay = (points = []) => new Map(points.map((point) => [dayKey(new Date(point.x), timeZone), point.y]));
+  const format = new Intl.DateTimeFormat("sv-SE", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+  const start = new Date(`${format.format(firstDay)}T12:00:00Z`);
+  const byDay = (points = []) => new Map(points.map(({ x, y }) => [String(x).slice(0, 10), Number(y) || 0]));
   const views = byDay(series.pageviews);
   const visitors = byDay(series.sessions);
   return Array.from({ length: DAYS }, (_, offset) => {
-    const date = new Date(firstDay);
-    date.setDate(firstDay.getDate() + offset);
-    const key = dayKey(date, timeZone);
+    const date = new Date(start);
+    date.setUTCDate(start.getUTCDate() + offset);
+    const key = date.toISOString().slice(0, 10);
     return { date: key, visitors: visitors.get(key) ?? 0, views: views.get(key) ?? 0 };
   });
 };
@@ -126,6 +127,7 @@ export const visitsView = ({ url, days, active, sessions, showHosts }) => {
         { name: "Visitors", style: "area", values: days.map((day) => day.visitors) },
         { name: "Views", style: "dashed", values: days.map((day) => day.views) },
       ],
+      labels: days.map((day) => dayLabel(day.date)),
       from: dayLabel(days[0].date),
       to: "Today",
       url,
@@ -149,14 +151,15 @@ export const visitsView = ({ url, days, active, sessions, showHosts }) => {
 export const readUmami = async ({ shareUrl, hosts = "", excludeHosts = "", hostSuffix = "" }) => {
   const { api, websiteId, headers } = await connect(parseShareUrl(shareUrl));
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const firstDay = new Date();
+  const now = new Date();
+  const firstDay = new Date(now);
   firstDay.setHours(0, 0, 0, 0);
   firstDay.setDate(firstDay.getDate() - (DAYS - 1));
   const site = `${api}/websites/${websiteId}`;
   const hostname = hostFilter({ hosts, excludeHosts });
   const query = (params) => new URLSearchParams({ ...params, ...(hostname ? { hostname } : {}) });
   const [series, active, realtime] = await Promise.all([
-    getJson(`${site}/pageviews?${query({ startAt: String(firstDay.getTime()), endAt: String(Date.now()), unit: "day", timezone })}`, headers),
+    getJson(`${site}/pageviews?${query({ startAt: String(firstDay.getTime()), endAt: String(now.getTime()), unit: "day", timezone })}`, headers),
     getJson(`${site}/active?${query({})}`, headers),
     getJson(`${api}/realtime/${websiteId}?${query({ timezone })}`, headers),
   ]);

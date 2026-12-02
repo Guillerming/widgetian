@@ -15,69 +15,66 @@ body {
 .layer > canvas { width: 100%; height: 100%; }
 .layer.empty { background: linear-gradient(135deg, #1e1550, #285c9e); }
 
-/* Each picture enters over the one before; the animation depends on the effect. "backwards" keeps
-   the first frame until it starts and leaves no filter behind once it ends. */
-.layer.image {
+.layer.media {
   overflow: hidden;
-  animation: image-in var(--image-fade, 1.8s) ease backwards;
+  animation: media-in 1.8s ease backwards;
 }
-.layer.image img {
-  position: absolute;
-  inset: 0;
+.media-motion {
+  position: relative;
+  display: grid;
+  place-items: center;
+  animation: var(--drift, none) 60s ease-in-out infinite alternate;
+  transform: var(--static-scale, none);
+}
+.layer.media :is(img, video, canvas) {
+  grid-area: 1 / 1;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  filter: var(--media-filter, none);
 }
-.layer.image img.soft { display: none; }
-@keyframes image-in {
-  from { opacity: 0; }
+.layer.media[data-breathe="true"] :is(img, video, canvas) { animation: breathe 8s ease-in-out infinite alternate; }
+
+.layer.media video[data-projected] { opacity: 0; }
+.layer.media canvas { position: absolute; inset: 0; }
+
+@keyframes media-in { from { opacity: 0; } }
+@keyframes breathe {
+  from { transform: scale(var(--breathe-start, 1)); filter: var(--media-filter, none); }
+  to { transform: scale(var(--breathe-end, 1.075)); filter: var(--breathe-filter, var(--media-filter, none)); }
 }
 
-/* Dim: darker pictures; a new one rises out of the dark. */
-.layer.image[data-effect="dim"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.35);
+.layer.media[data-effect="dim"] {
+  animation-name: media-in-dim;
+  --media-filter: brightness(.68);
+  --breathe-filter: brightness(.86);
 }
-.layer.image[data-effect="dim"] { animation-name: image-in-dim; }
-@keyframes image-in-dim {
-  from { opacity: 0; filter: brightness(0.2); }
+@keyframes media-in-dim {
+  from { opacity: 0; filter: brightness(.2); }
   55% { opacity: 1; }
 }
 
-/* Blur: out of focus; a new picture comes into focus. Breathing fades a more blurred copy in and
-   out over it: only opacity animates, which costs far less than animating the blur radius. */
-.layer.image[data-effect="blur"] img { filter: blur(14px); transform: scale(1.12); }
-/* The focus animates on the picture, not the layer: scaled up, its blurred edges stay off screen. */
-.layer.image[data-effect="blur"] img:not(.soft) { animation: image-focus var(--image-fade, 1.8s) ease backwards; }
-@keyframes image-focus {
-  from { filter: blur(40px); }
+.layer.media[data-effect="blur"] {
+  animation-name: media-in-blur;
+  --static-scale: scale(1.13);
+  --media-filter: blur(12px);
+  --breathe-filter: blur(32px);
+  --breathe-end: 1.09;
 }
-.layer.image[data-effect="blur"][data-breathe="true"] img.soft {
-  display: block;
-  filter: blur(30px);
-  animation: breathe 7s ease-in-out infinite alternate;
-}
-@keyframes breathe {
-  from { opacity: 0; }
-  to { opacity: 0.9; }
-}
+@keyframes media-in-blur { from { opacity: 0; filter: blur(30px); } }
 
-/* Slow drift: the picture wanders; a new one settles in from a little closer. */
-.layer.image[data-effect="drift"] img { animation: drift 60s ease-in-out infinite alternate; }
-.layer.image[data-effect="drift"] { animation-name: image-in-drift; }
-@keyframes image-in-drift {
-  from { opacity: 0; transform: scale(1.08); }
+.layer.media[data-effect="drift"] {
+  animation-name: media-in-drift;
+  --drift: drift;
 }
+@keyframes media-in-drift { from { opacity: 0; transform: scale(1.08); } }
 @keyframes drift {
   from { transform: scale(1.04) translate(-1%, -1%); }
-  to { transform: scale(1.12) translate(1%, 1%); }
+  to { transform: scale(1.10) translate(1%, 1%); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .layer.image { animation-name: image-in !important; }
-  .layer.image[data-effect="blur"] img:not(.soft) { animation: none; }
-  .layer.image[data-effect="drift"] img { animation: none; transform: scale(1.04); }
-  .layer.image[data-effect="blur"][data-breathe="true"] img.soft { animation: none; opacity: 0; }
+  .layer.media { animation-name: media-in !important; }
+  .layer.media .media-motion,
+  .layer.media[data-breathe="true"] :is(img, video, canvas) { animation: none; }
 }

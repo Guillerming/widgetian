@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BrowserWindow, screen } from "electron";
 import { levelFor } from "./desktop-icons-plan.js";
-import { widgetDisplays, widgetsBounds } from "./displays.js";
+import { centeredBounds, displayConfig, drawsWallpaper, widgetsBounds } from "./displays.js";
 import { cleanRects } from "./hit-test.js";
 import { pinToDesktop } from "./native.js";
 import { trackPointer } from "./pointer.js";
@@ -25,7 +25,10 @@ export const webPreferences = (extra = {}) => ({
 
 /** key `${kind}:${displayId}` → BrowserWindow */
 const desktopWindows = new Map();
-let settingsWindow = null;
+const settingsWindows = new Map();
+const identifiers = new Map();
+const sentConfig = new WeakMap();
+let widgetsHidden = false;
 
 const desktopWindowOptions = (bounds) => ({
   ...bounds,
@@ -73,20 +76,20 @@ const createDesktopWindow = (kind, display, level) => {
   window.loadURL(`${APP_URL}/renderer/${kind}/index.html?display=${display.id}`);
   window.once("ready-to-show", () => {
     pinToDesktop(window, window.level);
-    window.setBounds(bounds);
-    window.showInactive();
+    if (kind !== "widgets" || !widgetsHidden) window.showInactive();
   });
   return window;
 };
 
 /** Which displays get which windows for this config. */
 const wantedWindows = (config) => {
-  const displays = screen.getAllDisplays();
-  const wallpapers = config.wallpaper.mode === "system" ? [] : displays;
-  return [
-    ...wallpapers.map((display) => ({ kind: "wallpaper", display })),
-    ...widgetDisplays(displays, screen.getPrimaryDisplay().id, config.general).map((display) => ({ kind: "widgets", display })),
-  ];
+  return screen.getAllDisplays().flatMap((display) => {
+    const { wallpaper, widgets } = displayConfig(config, display.id);
+    return [
+      ...(drawsWallpaper(wallpaper) ? [{ kind: "wallpaper", display }] : []),
+      ...(widgets.length ? [{ kind: "widgets", display }] : []),
+    ];
+  });
 };
 
 export const syncDesktop = (config) => {
@@ -111,10 +114,22 @@ export const syncDesktop = (config) => {
 
 /** Every live renderer, for broadcasting config changes. */
 export const allWindows = () =>
-  [...desktopWindows.values(), settingsWindow].filter((window) => window && !window.isDestroyed());
+  [...desktopWindows.values(), ...settingsWindows.values()].filter((window) => window && !window.isDestroyed());
 
 export const broadcast = (channel, payload) => {
   for (const window of allWindows()) window.webContents.send(channel, payload);
+};
+
+export const displayIdFor = (contents) => BrowserWindow.fromWebContents(contents)?.displayId ?? screen.getPrimaryDisplay().id;
+
+export const broadcastConfig = (config) => {
+  for (const window of allWindows()) {
+    const scoped = displayConfig(config, window.displayId ?? screen.getPrimaryDisplay().id);
+    const serialized = JSON.stringify(scoped);
+    if (sentConfig.get(window) === serialized) continue;
+    sentConfig.set(window, serialized);
+    window.webContents.send("config:changed", scoped);
+  }
 };
 
 export const reloadDesktop = () => {
@@ -122,6 +137,7 @@ export const reloadDesktop = () => {
 };
 
 export const setWidgetsHidden = (hidden) => {
+  widgetsHidden = hidden;
   for (const window of desktopWindows.values()) {
     if (window.isDestroyed() || window.kind !== "widgets") continue;
     if (hidden) window.hide();
@@ -139,30 +155,20 @@ export const setHotRects = (webContents, rects) => {
 
 export const startPointerTracking = (getPoint) => trackPointer(widgetsWindows, getPoint);
 
-/** The connected displays, as the settings window lists them. */
-export const listDisplays = () => {
-  const primaryId = screen.getPrimaryDisplay().id;
-  return screen.getAllDisplays().map(({ id, label, size }, index) => ({
-    id,
-    label: label || `Display ${index + 1}`,
-    size: `${size.width} × ${size.height}`,
-    primary: id === primaryId,
-  }));
+export const displayName = (display) => display.label || `Display ${display.id}`;
+
+const settingsTitle = (display) => {
+  const name = displayName(display);
+  const repeated = screen.getAllDisplays().filter((entry) => displayName(entry) === name).length > 1;
+  return `Widgetian Settings · ${name}${repeated ? ` (#${display.id})` : ""}`;
 };
 
-export const openSettings = (section = "") => {
-  if (settingsWindow && !settingsWindow.isDestroyed()) {
-    if (section) settingsWindow.webContents.send("settings:section", section);
-    settingsWindow.show();
-    settingsWindow.focus();
-    return settingsWindow;
-  }
-  settingsWindow = new BrowserWindow({
-    width: 1000,
-    height: 740,
-    minWidth: 780,
-    minHeight: 540,
-    title: "Widgetian Settings",
+const createSettings = (display, section, focus) => {
+  const window = new BrowserWindow({
+    ...centeredBounds(display, 1000, 740),
+    minWidth: Math.min(780, display.workArea.width),
+    minHeight: Math.min(540, display.workArea.height),
+    title: settingsTitle(display),
     titleBarStyle: "hiddenInset",
     vibrancy: "sidebar",
     visualEffectState: "followWindow",
@@ -170,13 +176,79 @@ export const openSettings = (section = "") => {
     show: false,
     webPreferences: webPreferences(),
   });
-  settingsWindow.loadURL(`${APP_URL}/renderer/settings/index.html${section ? `#${section}` : ""}`);
-  settingsWindow.once("ready-to-show", () => settingsWindow.show());
-  settingsWindow.on("closed", () => {
-    settingsWindow = null;
-  });
-  return settingsWindow;
+  const title = settingsTitle(display);
+  window.kind = "settings";
+  window.displayId = display.id;
+  window.on("page-title-updated", (event) => event.preventDefault());
+  window.loadURL(`${APP_URL}/renderer/settings/index.html${section ? `#${encodeURIComponent(section)}` : ""}`);
+  window.once("ready-to-show", () => focus ? window.show() : window.showInactive());
+  window.once("closed", () => settingsWindows.delete(display.id));
+  window.setTitle(title);
+  return window;
 };
 
-export const getSettingsWindow = () =>
-  settingsWindow && !settingsWindow.isDestroyed() ? settingsWindow : null;
+/** Reopening Settings always returns each window to the screen it edits. */
+export const openSettings = (section = "", focusId = screen.getPrimaryDisplay().id) => {
+  for (const display of screen.getAllDisplays()) {
+    const focus = display.id === focusId;
+    const window = settingsWindows.get(display.id);
+    if (!window || window.isDestroyed()) {
+      settingsWindows.set(display.id, createSettings(display, focus ? section : "", focus));
+      continue;
+    }
+    const bounds = window.getNormalBounds();
+    window.setBounds(centeredBounds(display, bounds.width, bounds.height));
+    if (focus && section) window.webContents.send("settings:section", section);
+    if (focus) window.show();
+    else window.showInactive();
+  }
+};
+
+export const syncSettingsDisplays = () => {
+  if (settingsWindows.size === 0) return;
+  const displays = screen.getAllDisplays();
+  for (const [id, window] of settingsWindows) {
+    if (!displays.some((display) => display.id === id)) window.destroy();
+  }
+  for (const display of displays) {
+    const window = settingsWindows.get(display.id);
+    if (!window) settingsWindows.set(display.id, createSettings(display, "", false));
+    else {
+      window.setTitle(settingsTitle(display));
+      window.webContents.send("display:name", settingsTitle(display));
+    }
+  }
+};
+
+export const settingsWindowFor = (contents) => {
+  const window = BrowserWindow.fromWebContents(contents);
+  return window?.kind === "settings" ? window : null;
+};
+
+export const displaySettingsTitle = (id) => {
+  const display = screen.getAllDisplays().find((entry) => entry.id === id);
+  return display ? settingsTitle(display) : "Widgetian Settings";
+};
+
+export const identifyDisplay = (id) => {
+  const display = screen.getAllDisplays().find((entry) => entry.id === id);
+  if (!display) return;
+  identifiers.get(id)?.destroy();
+  const window = new BrowserWindow({
+    ...desktopWindowOptions(display.bounds),
+    focusable: false,
+    webPreferences: { sandbox: true },
+  });
+  identifiers.set(id, window);
+  window.setIgnoreMouseEvents(true);
+  window.setAlwaysOnTop(true, "screen-saver");
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  const label = settingsTitle(display).replace("Widgetian Settings · ", "");
+  window.loadURL(`${APP_URL}/renderer/settings/identify.html?${new URLSearchParams({ label })}`);
+  window.once("ready-to-show", () => window.showInactive());
+  const timer = setTimeout(() => window.destroy(), 2200);
+  window.once("closed", () => {
+    clearTimeout(timer);
+    identifiers.delete(id);
+  });
+};

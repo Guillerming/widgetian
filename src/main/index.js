@@ -6,12 +6,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, Menu, Notification, Tray, nativeImage, powerMonitor, screen, session, shell } from "electron";
 import { ConfigStore } from "./config-store.js";
+import { syncDisplayProfiles } from "./displays.js";
 import { registerIpc } from "./ipc.js";
 import { PRODUCT } from "./product.js";
 import { APP_URL, handleProtocols, registerSchemes } from "./protocols.js";
 import { syncDesktopIcons } from "./desktop-icons.js";
 import { startUpdater, updateState } from "./updater.js";
-import { broadcast, listDisplays, openSettings, reloadDesktop, setWidgetsHidden, startPointerTracking, syncDesktop } from "./windows.js";
+import { broadcast, broadcastConfig, openSettings, reloadDesktop, setWidgetsHidden, startPointerTracking, syncDesktop, syncSettingsDisplays } from "./windows.js";
 
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../assets");
 const DISPLAY_CHANGE_DEBOUNCE_MS = 500;
@@ -134,21 +135,31 @@ const runUpdater = () => {
 async function start() {
   handleProtocols();
   allowGeolocationForOurPages();
-  const config = store.load();
+  const withProfiles = (config) => syncDisplayProfiles(config, screen.getAllDisplays(), screen.getPrimaryDisplay().id);
+  const loaded = store.load();
+  const config = withProfiles(loaded);
+  if (loaded !== config) store.save(config);
   store.watch();
   registerIpc({ store });
 
+  let previousGeneral = config.general;
   store.on("change", (next) => {
-    broadcast("config:changed", next);
+    const updated = withProfiles(next);
+    if (updated !== next) return store.save(updated);
     syncDesktop(next);
-    syncLoginItem(next);
-    syncIcons(next.general.hideDesktopIcons);
+    broadcastConfig(next);
+    if (previousGeneral.openAtLogin !== next.general.openAtLogin) syncLoginItem(next);
+    if (previousGeneral.hideDesktopIcons !== next.general.hideDesktopIcons) syncIcons(next.general.hideDesktopIcons);
+    previousGeneral = next.general;
   });
   store.on("invalid", (message) => broadcast("config:invalid", message));
 
   const resync = debounce(() => {
-    syncDesktop(store.get());
-    broadcast("displays:changed", listDisplays());
+    const previous = store.get();
+    const next = withProfiles(previous);
+    if (next !== previous) store.save(next);
+    else syncDesktop(next);
+    syncSettingsDisplays();
   }, DISPLAY_CHANGE_DEBOUNCE_MS);
   for (const event of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(event, resync);
   powerMonitor.on("on-battery", () => broadcast("power:on-battery", true));

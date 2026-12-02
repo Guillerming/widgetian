@@ -30,26 +30,6 @@ const localeOptions = (current) => {
   return [{ value: "", label: `This Mac's: ${languageName(navigator.language)}` }, ...named];
 };
 
-// The select's values: "primary", "all" or "one:<display id>".
-const displayValue = ({ display, displayId, displayLabel }, displays) => {
-  if (display !== "one") return display;
-  const chosen = displays.find((entry) => entry.id === displayId) ?? displays.find((entry) => entry.label === displayLabel);
-  return `one:${chosen?.id ?? displayId}`;
-};
-
-const displayOptions = (settings, displays) => {
-  const value = displayValue(settings, displays);
-  const each = displays.map((entry) => ({ value: `one:${entry.id}`, label: `${entry.label} (${entry.size})` }));
-  const missing = value.startsWith("one:") && !each.some((option) => option.value === value);
-  const main = displays.find((entry) => entry.primary);
-  return [
-    { value: "primary", label: `Main display${main ? ` (now ${main.label})` : ""}` },
-    ...each,
-    ...(missing ? [{ value, label: `${settings.displayLabel || "Another display"} (not connected)` }] : []),
-    { value: "all", label: "Every display" },
-  ];
-};
-
 export const generalPage = (ctx) => {
   const settings = ctx.config.general;
   const set = (values, options) => updatePart(ctx, "general", values, options);
@@ -61,15 +41,9 @@ export const generalPage = (ctx) => {
     "While Widgetian is open. Your files stay in the Desktop folder; the Finder widget opens it.",
     ctx.config.wallpaper.mode === "system" ? "With the system's wallpaper, macOS shows them again when you click the desktop." : "",
   ].join(" ").trim();
-  const chooseDisplay = (value) => {
-    if (!value.startsWith("one:")) return set({ display: value });
-    const displayId = Number(value.slice("one:".length));
-    const displayLabel = ctx.info.displays.find((entry) => entry.id === displayId)?.label ?? settings.displayLabel;
-    return set({ display: "one", displayId, displayLabel });
-  };
   return page(
     "General",
-    "How Widgetian starts, how it writes dates and times, and where it shows widgets.",
+    "Settings shared across all displays.",
     group(
       "",
       row("Open at login", toggle(settings.openAtLogin, (openAtLogin) => set({ openAtLogin })), {
@@ -82,9 +56,6 @@ export const generalPage = (ctx) => {
     ),
     group(
       "Desktop",
-      row("Show widgets on", select(displayValue(settings, ctx.info.displays), displayOptions(settings, ctx.info.displays), chooseDisplay), {
-        help: "If the chosen display is not connected, the main one is used until it is back.",
-      }),
       row("Hide desktop icons", toggle(settings.hideDesktopIcons, (hideDesktopIcons) => set({ hideDesktopIcons }), { disabled: !ctx.info.canHideDesktopIcons }), {
         help: ctx.info.canHideDesktopIcons ? iconsHelp : "Needs macOS 14 or later.",
       }),

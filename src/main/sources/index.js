@@ -4,7 +4,7 @@ import path from "node:path";
 import { app } from "electron";
 import { readAiUsage } from "./ai-usage.js";
 import { readCalendars } from "./calendar.js";
-import { countImages, readLogo, readMusicLibrary, readWallpaperImages } from "./media.js";
+import { countWallpaper, readLogo, readMusicLibrary, readWallpaperMedia } from "./media.js";
 import { readPower } from "./power.js";
 import { readStatusBlock } from "./status.js";
 import { readSystem } from "./system.js";
@@ -39,8 +39,9 @@ const SOURCES = {
   "status-block": { read: readStatusBlock, ttl: statusBlockTtl },
   logo: { read: readLogo, ttl: () => 0 },
   music: { read: readMusicLibrary, ttl: () => 0 },
-  "count-images": { read: countImages, ttl: () => 0 },
-  images: { read: readWallpaperImages, ttl: () => 5 * MINUTE },
+  "count-wallpaper": { read: countWallpaper, ttl: () => 0 },
+  images: { read: readWallpaperMedia, ttl: () => 5 * MINUTE },
+  videos: { read: readWallpaperMedia, ttl: () => 5 * MINUTE },
 };
 
 /** key → { at, value, promise? } */

@@ -2,6 +2,8 @@
 // (preload.cjs); every request is checked here before it touches the disk, the shell or the network.
 import { app, clipboard, dialog, ipcMain, powerMonitor, shell } from "electron";
 import { updateWidgetSettings } from "../shared/config.js";
+import { mergeSettings } from "../shared/settings-merge.js";
+import { displayConfig, updateDisplayConfig } from "./displays.js";
 import { gradientsOf } from "../shared/wallpaper-themes.js";
 import { PRODUCT } from "./product.js";
 import { resourceFile } from "./resources.js";
@@ -9,12 +11,12 @@ import { readSource, defaultClaudeLimitsFile } from "./sources/index.js";
 import { readStatusBlock, testScript } from "./sources/status.js";
 import { canHideDesktopIcons } from "./desktop-icons.js";
 import { checkForUpdates, installUpdate, updateState } from "./updater.js";
-import { getSettingsWindow, listDisplays, openSettings, setHotRects } from "./windows.js";
+import { displayIdFor, displaySettingsTitle, identifyDisplay, openSettings, setHotRects, settingsWindowFor } from "./windows.js";
 
 const SELF_SAVING_TYPES = new Set(["todo"]);
 const MAX_ACTION_LENGTH = 100;
 /** Sources that take a path: only the settings window, where the user typed it, may ask for them. */
-const SETTINGS_SOURCES = new Set(["count-images"]);
+const SETTINGS_SOURCES = new Set(["count-wallpaper"]);
 
 const widgetSettings = (config, widgetId, type) => {
   const widget = config.widgets.find((entry) => entry.id === widgetId && entry.type === type);
@@ -44,7 +46,8 @@ const CONFIGURED_SOURCES = {
     const { claude, codex, claudeLive, claudeLimitsFile } = widgetSettings(config, widgetId, "ai");
     return { claude, codex, claudeLive, claudeLimitsFile };
   },
-  images: (config) => ({ folder: config.wallpaper.imagesFolder }),
+  images: (config) => ({ location: config.wallpaper.imagesFolder, wallpaperKind: "image" }),
+  videos: (config) => ({ location: config.wallpaper.videoPath, wallpaperKind: "video" }),
 };
 
 export const resolveSourceParams = (config, name, params) =>
@@ -57,10 +60,10 @@ const statuslineCommand = () => {
   return `ELECTRON_RUN_AS_NODE=1 ${quote(process.execPath)} ${quote(script)} ${quote(defaultClaudeLimitsFile())}`;
 };
 
-const isSettings = (event) => getSettingsWindow()?.webContents === event.sender;
-
 const requireSettings = (event) => {
-  if (!isSettings(event)) throw new Error("Only the settings window can do that.");
+  const window = settingsWindowFor(event.sender);
+  if (!window) throw new Error("Only a settings window can do that.");
+  return window;
 };
 
 const isWebUrl = (value) => {
@@ -85,40 +88,45 @@ const handle = (channel, listener) =>
  * @param {{ store: import("./config-store.js").ConfigStore }} deps
  */
 export const registerIpc = ({ store }) => {
-  handle("config:get", () => store.get());
+  const scoped = (event, config = store.get()) => displayConfig(config, displayIdFor(event.sender));
+  const updateScoped = (event, update) =>
+    scoped(event, store.update((config) => updateDisplayConfig(config, displayIdFor(event.sender), update)));
+  const statusKey = (event, widgetId) => `${displayIdFor(event.sender)}/${widgetId}`;
 
-  handle("config:save", (event, next) => {
+  handle("config:get", (event) => scoped(event));
+
+  handle("config:save", (event, before, after) => {
     requireSettings(event);
-    return store.save(next);
+    return updateScoped(event, (current) => mergeSettings(current, before, after));
   });
 
-  // A few widgets keep their own state in config.json (the to-do items). Only those may save from
-  // the desktop, and only their own settings: a desktop page must never be able to add, say, a
-  // shell command to a status card.
-  handle("widget:save-settings", (_event, widgetId, settings) => {
-    const widget = store.get().widgets.find((entry) => entry.id === widgetId);
+  // Desktop widgets may only save their own state, in their own display's config.
+  handle("widget:save-settings", (event, widgetId, settings) => updateScoped(event, (config) => {
+    const widget = config.widgets.find((entry) => entry.id === widgetId);
     if (!widget) throw new Error("Unknown widget");
     if (!SELF_SAVING_TYPES.has(widget.type)) throw new Error("This widget's settings are changed in Settings.");
-    return store.update((config) => updateWidgetSettings(config, widgetId, () => settings));
-  });
+    return updateWidgetSettings(config, widgetId, () => settings);
+  }));
 
-  handle("wallpaper:set-theme", (_event, themeId) => {
-    const theme = gradientsOf(store.get().wallpaper).find((entry) => entry.id === themeId);
+  handle("wallpaper:set-theme", (event, themeId) => updateScoped(event, (config) => {
+    const theme = gradientsOf(config.wallpaper).find((entry) => entry.id === themeId);
     if (!theme || theme.hidden) throw new Error("Unknown theme");
-    return store.update((config) => ({ ...config, wallpaper: { ...config.wallpaper, mode: "gradient", theme: themeId } }));
-  });
+    return { ...config, wallpaper: { ...config.wallpaper, mode: "gradient", theme: themeId } };
+  }));
 
   handle("source:read", (event, name, params, options) => {
     const source = String(name);
     if (SETTINGS_SOURCES.has(source)) requireSettings(event);
-    return readSource(source, resolveSourceParams(store.get(), source, params ?? {}), options ?? {});
+    const resolved = resolveSourceParams(scoped(event), source, params ?? {});
+    if (source === "status-block") resolved.widgetId = statusKey(event, resolved.widgetId);
+    return readSource(source, resolved, options ?? {});
   });
 
   // A click in a script block: runs the configured script again, telling it what was clicked.
-  handle("status:action", (_event, widgetId, blockId, action) => {
-    const block = statusBlock(store.get(), widgetId, blockId);
+  handle("status:action", (event, widgetId, blockId, action) => {
+    const block = statusBlock(scoped(event), widgetId, blockId);
     if (block.type !== "script") throw new Error("Only scripts have actions.");
-    return readStatusBlock({ widgetId, block, action: String(action ?? "").slice(0, MAX_ACTION_LENGTH) });
+    return readStatusBlock({ widgetId: statusKey(event, widgetId), block, action: String(action ?? "").slice(0, MAX_ACTION_LENGTH) });
   });
 
   handle("status:test-script", (event, code) => {
@@ -127,18 +135,27 @@ export const registerIpc = ({ store }) => {
   });
 
   handle("dialog:choose-image", async (event) => {
-    requireSettings(event);
-    const result = await dialog.showOpenDialog(getSettingsWindow(), {
+    const window = requireSettings(event);
+    const result = await dialog.showOpenDialog(window, {
       properties: ["openFile"],
       filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "svg", "webp", "avif", "gif"] }],
     });
     return result.canceled ? null : result.filePaths[0];
   });
 
+  handle("dialog:choose-video", async (event) => {
+    const window = requireSettings(event);
+    const result = await dialog.showOpenDialog(window, {
+      properties: ["openFile"],
+      filters: [{ name: "Videos", extensions: ["mp4", "m4v", "mov", "webm", "ogv"] }],
+    });
+    return result.canceled ? null : result.filePaths[0];
+  });
+
   handle("dialog:choose-folder", async (event, defaultPath) => {
-    requireSettings(event);
+    const window = requireSettings(event);
     const start = typeof defaultPath === "string" && defaultPath ? defaultPath.replace(/^~(?=\/)/, app.getPath("home")) : undefined;
-    const result = await dialog.showOpenDialog(getSettingsWindow(), {
+    const result = await dialog.showOpenDialog(window, {
       properties: ["openDirectory", "createDirectory"],
       defaultPath: start,
     });
@@ -167,9 +184,14 @@ export const registerIpc = ({ store }) => {
     return true;
   });
 
-  handle("settings:open", (_event, section) => {
-    openSettings(typeof section === "string" ? section : "");
+  handle("settings:open", (event, section) => {
+    openSettings(typeof section === "string" ? section : "", displayIdFor(event.sender));
     return true;
+  });
+
+  handle("display:identify", (event) => {
+    requireSettings(event);
+    identifyDisplay(displayIdFor(event.sender));
   });
 
   handle("update:state", () => updateState());
@@ -185,7 +207,7 @@ export const registerIpc = ({ store }) => {
     return installUpdate();
   });
 
-  handle("app:info", () => ({
+  handle("app:info", (event) => ({
     statuslineCommand: statuslineCommand(),
     version: app.getVersion(),
     configFile: store.file,
@@ -194,7 +216,7 @@ export const registerIpc = ({ store }) => {
     isPackaged: app.isPackaged,
     onBattery: powerMonitor.isOnBatteryPower(),
     productPage: PRODUCT.page,
-    displays: listDisplays(),
+    settingsTitle: displaySettingsTitle(displayIdFor(event.sender)),
     canHideDesktopIcons: canHideDesktopIcons(),
   }));
 

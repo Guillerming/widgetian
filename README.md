@@ -37,8 +37,10 @@ Widgetian starts at login (turn it off in **General**). It has no Dock icon.
 
 The **wallpaper** is drawn by Widgetian, under your desktop icons or over them to hide them: an animated mesh gradient (eight
 themes inspired by classic macOS wallpapers, plus gradients of your own; any of them can be hidden), a
-folder of pictures with an optional effect and its own transition, or **System**, which leaves the
-macOS wallpaper untouched.
+local picture, a local video, a folder of either with shuffle and transitions, or **System** for the macOS
+wallpaper. Images and videos can breathe through any of the transitions. Videos start muted by default
+and can loop. In **Wallpaper › Videos**, choose **360°** for an equirectangular file. It plays
+behind the widgets like any other wallpaper, and **Rotate camera** slowly turns the view as it plays.
 
 ### Service status
 
@@ -50,6 +52,11 @@ rest are always visible. The ring shows what a script says or, if none does, the
 | Checks | One row per check (below) |
 | Umami visits | 14-day chart and who is on the site now, from an [Umami](https://umami.is) share link (Cloud's free plan or self-hosted). Can be limited to some hosts. |
 | Script | Whatever your own JavaScript returns |
+
+The Umami chart covers today and the previous 13 calendar days in the Mac's time zone.
+The green line shows visitors counted per day, and the dashed line shows pageviews.
+The headline sums the daily counts, so the same visitor may count on multiple days.
+Hover over a date to see both values, or focus the chart and use the arrow keys.
 
 Each **check** uses a format monitoring tools already use, so existing endpoints work as they are:
 
@@ -105,18 +112,26 @@ Everything lives in one file:
 ~/Library/Application Support/Widgetian/config.json
 ```
 
-The settings window edits it and saves as you go. You can also edit it in any editor: Widgetian
-applies changes as soon as the file is saved (an invalid file is ignored until it is fixed).
-**Settings › Advanced** has a JSON editor too.
+Settings opens a window on each connected display, even with an empty layout. The title names the
+target display and **Identify** highlights it. Opening Settings again puts the windows back on their
+own displays. General settings are shared. Layout, widgets and wallpaper are saved per display.
+The first launch migrates the old layout and wallpaper. Widgetian watches the file for external
+edits. **Settings › Advanced** has a JSON editor for the current display.
 
 ```jsonc
 {
-  "version": 1,
-  "general": { "locale": "", "timeFormat": "24h", "openAtLogin": true, "hideDesktopIcons": false, "display": "primary" },
-  "layout": { "columns": 5, "edge": 24, "gap": 12 },
-  "wallpaper": { "mode": "gradient", "theme": "big-sur", "speed": 1 },
-  "widgets": [
-    { "id": "clock", "type": "clock", "enabled": true, "column": 1, "order": 1, "settings": { "timezone": "" } }
+  "version": 2,
+  "general": { "locale": "", "timeFormat": "24h", "openAtLogin": true, "hideDesktopIcons": false },
+  "displays": [
+    {
+      "id": 1,
+      "label": "Display name",
+      "layout": { "columns": 5, "edge": 24, "gap": 12 },
+      "wallpaper": { "mode": "gradient", "theme": "big-sur", "speed": 1 },
+      "widgets": [
+        { "id": "clock", "type": "clock", "column": 1, "order": 1, "settings": { "timezone": "" } }
+      ]
+    }
   ]
 }
 ```
@@ -146,7 +161,7 @@ Add `--update-install` to install what the feed offers without clicking.
 src/
   main/            Electron main process
     index.js         menu bar icon, app lifecycle
-    windows.js       wallpaper + widgets windows per display, the settings window
+    windows.js       wallpaper, widgets and settings windows per display
     native.js        desktop window levels through the Objective-C runtime (koffi)
     pointer.js       makes widgets clickable and the rest of the desktop click-through
     desktop-icons.js hides the Finder's desktop icons while Widgetian runs (macOS 14+); the wallpaper

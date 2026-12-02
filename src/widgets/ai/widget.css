@@ -54,17 +54,12 @@
   width: 54px;
 }
 .ai .allowance b { font-size: 9.5px; font-weight: 600; letter-spacing: -0.2px; font-variant-numeric: tabular-nums; color: var(--ink); }
-/* Almost spent: a white disc with red text (a red arc would vanish on a red wallpaper). */
-.ai .allowance[data-tone="bad"] b {
-  position: absolute;
-  inset: 7px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.ai .allowance[data-tone="bad"] .ring {
   border-radius: 50%;
-  background: var(--ink);
-  color: var(--bad);
+  background: #ffa4a6;
 }
+.ai .allowance[data-tone="bad"] .ring > svg { opacity: 0; }
+.ai .allowance[data-tone="bad"] b { color: #431519; }
 .ai .allowance small {
   margin-top: 4px;
   font-size: 9.5px;

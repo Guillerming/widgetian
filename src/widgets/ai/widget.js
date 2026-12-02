@@ -57,7 +57,7 @@ export function mount(root, ctx) {
       ring({
         percent: left,
         size: 44,
-        tone: tone === "bad" ? "normal" : tone,
+        tone,
         children: h("b", {}, left === null ? "—" : `${left}%`),
       }),
       // A window with no reset time is full (it rolled over since the last reading): just its name.

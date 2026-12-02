@@ -1,10 +1,10 @@
 // The settings window: a sidebar of sections and a page per section. Every change is saved to
 // config.json shortly after it happens (no Save button); the desktop updates live.
+import { mergeSettings } from "../../shared/settings-merge.js";
 import { h, replace } from "../shared/dom.js";
 import { SECTIONS, renderSection, sidebarSection } from "./sections.js";
 
 const api = window.widgetian;
-const SAVE_DELAY_MS = 350;
 const SAVED_LABEL_MS = 1600;
 
 const sidebar = document.getElementById("sidebar");
@@ -14,8 +14,9 @@ const saveState = document.getElementById("save-state");
 let config = null;
 let info = null;
 let section = decodeURIComponent(location.hash.slice(1)) || "layout";
-let lastSaved = "";
-let saveTimer = null;
+let lastSaved;
+let saving = false;
+let incoming = null;
 let savedTimer = null;
 
 const showSaveState = (text) => {
@@ -28,24 +29,31 @@ const showSaveState = (text) => {
   }
 };
 
+const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
 const save = async () => {
-  const sent = JSON.stringify(config);
+  if (saving || same(lastSaved, config)) return;
+  saving = true;
+  showSaveState("Saving…");
   try {
-    const saved = await api.config.save(config);
-    lastSaved = JSON.stringify(saved);
-    // Keep what was saved (normalised) unless the user changed something meanwhile.
-    if (JSON.stringify(config) === sent) config = saved;
+    while (!same(lastSaved, config)) {
+      const sent = config;
+      const saved = await api.config.save(lastSaved, sent);
+      lastSaved = incoming ?? saved;
+      incoming = null;
+      config = mergeSettings(lastSaved, sent, config);
+    }
     showSaveState("Saved");
   } catch (error) {
-    showSaveState(`Not saved: ${error.message}`);
+    showSaveState(`Could not save (${error.message})`);
+  } finally {
+    saving = false;
   }
 };
 
 const update = (change, { structural = false } = {}) => {
   config = change(config);
-  showSaveState("Saving…");
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, SAVE_DELAY_MS);
+  void save();
   if (structural) renderPage();
 };
 
@@ -94,23 +102,28 @@ const isTyping = () => content.contains(document.activeElement) && document.acti
 
 const start = async () => {
   [config, info] = await Promise.all([api.config.get(), api.appInfo()]);
-  lastSaved = JSON.stringify(config);
+  lastSaved = config;
+  const title = document.getElementById("display-title");
+  title.textContent = info.settingsTitle;
+  document.getElementById("identify-display").addEventListener("click", () => {
+    api.identifyDisplay().catch((error) => showSaveState(error.message));
+  });
+  api.onDisplayName((name) => { title.textContent = name; });
   renderSidebar();
   renderPage();
 
   // Changes made elsewhere (the desktop, a text editor): adopt them unless they are our own echo.
   api.config.onChange((next) => {
-    const text = JSON.stringify(next);
-    if (text === lastSaved || text === JSON.stringify(config)) return;
-    lastSaved = text;
-    config = next;
+    if (saving) {
+      incoming = next;
+      return;
+    }
+    if (same(next, lastSaved)) return;
+    config = mergeSettings(next, lastSaved, config);
+    lastSaved = next;
     if (!isTyping()) renderPage();
   });
-  api.config.onInvalid((message) => showSaveState(`config.json has an error: ${message}`));
-  api.onDisplays((displays) => {
-    info = { ...info, displays };
-    if (section === "general" && !isTyping()) renderPage();
-  });
+  api.config.onInvalid((message) => showSaveState(`config.json has an error (${message})`));
   api.onSettingsSection((next) => go(next));
 };
 

@@ -71,16 +71,72 @@ const chartLine = (series) => {
   );
 };
 
+const seriesTag = (entry, name) => h("span", { class: "chart-series", dataset: { style: entry.style } }, name);
+
+const chartPlot = (section) => {
+  const count = Math.max(...section.series.map(({ values }) => values.length));
+  const names = section.series.map(({ name }, index) => name || (section.series.length === 1 ? section.label || "Value" : `Series ${index + 1}`));
+  const cursor = h("span", { class: "chart-cursor", hidden: true, "aria-hidden": "true" });
+  const panel = h("span", { class: "chart-panel", hidden: true });
+  const plot = h(
+    "span",
+    { class: "chart-plot", tabIndex: 0, "aria-label": "Chart values. Use the left and right arrow keys." },
+    chartLine(section.series),
+    cursor,
+    panel,
+  );
+  let selected = count - 1;
+  const show = (index) => {
+    selected = Math.max(0, Math.min(count - 1, index));
+    const x = selected / (count - 1);
+    cursor.style.left = `${100 * x}%`;
+    cursor.hidden = false;
+    panel.hidden = false;
+    const label = section.labels?.[selected] || `Point ${selected + 1}`;
+    replace(panel, h("strong", {}, label), section.series.map((entry, i) => {
+      const value = entry.values[Math.round(x * (entry.values.length - 1))];
+      return h("span", { class: "chart-reading" }, seriesTag(entry, names[i]), h("b", {}, new Intl.NumberFormat().format(value)));
+    }));
+    const maxLeft = Math.max(0, plot.clientWidth - panel.offsetWidth);
+    panel.style.left = `${Math.min(maxLeft, Math.max(0, x * plot.clientWidth - panel.offsetWidth / 2))}px`;
+  };
+  const hide = () => { cursor.hidden = panel.hidden = true; };
+  plot.addEventListener("pointermove", (event) => {
+    const { left, width } = plot.getBoundingClientRect();
+    if (width > 0) show(Math.round(((event.clientX - left) / width) * (count - 1)));
+  });
+  plot.addEventListener("pointerleave", hide);
+  plot.addEventListener("focus", () => show(selected));
+  plot.addEventListener("blur", hide);
+  plot.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") return hide();
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    show(selected + (event.key === "ArrowLeft" ? -1 : 1));
+  });
+  return plot;
+};
+
 const chart = (section, handlers) => {
   const meta = [section.detail, section.detail && section.note ? " · " : "", section.note ? h("b", { dataset: section.live ? { live: "true" } : {} }, section.note) : null];
-  const content = [
-    h("div", { class: "chart-head" }, h("span", { class: "chart-label" }, section.label), h("strong", {}, section.value), h("span", { class: "chart-meta" }, meta)),
-    chartLine(section.series),
-    section.from || section.to ? h("div", { class: "chart-axis" }, h("span", {}, section.from), h("span", {}, section.to)) : null,
+  const head = [
+    h("span", { class: "chart-label" }, section.label),
+    h("strong", {}, section.value),
+    h("span", { class: "chart-meta" }, meta),
   ];
-  return isClickable(section)
-    ? h("button", { type: "button", class: "chart", ...clickProps(section, handlers) }, content)
-    : h("div", { class: "chart" }, content);
+  const plot = chartPlot(section);
+  if (isClickable(section)) plot.addEventListener("click", clickProps(section, handlers).onClick);
+  return h(
+    "div", { class: "chart" },
+    isClickable(section)
+      ? h("button", { type: "button", class: "chart-head", ...clickProps(section, handlers) }, head)
+      : h("div", { class: "chart-head" }, head),
+    plot,
+    section.from || section.to ? h("div", { class: "chart-axis" }, h("span", {}, section.from), h("span", {}, section.to)) : null,
+    section.series.some((entry) => entry.name)
+      ? h("div", { class: "chart-legend" }, section.series.filter((entry) => entry.name).map((entry) => seriesTag(entry, entry.name)))
+      : null,
+  );
 };
 
 // ---------- list ----------

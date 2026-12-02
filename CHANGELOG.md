@@ -3,6 +3,21 @@
 What changed in each version of Widgetian. The newest comes first; each release on GitHub uses its
 section as release notes (`npm run release-notes`).
 
+## 0.3.0 (2026-12-02)
+
+- **Settings for each display.** Choose widgets, layout and wallpaper per screen. Every connected
+  display gets a named Settings window, even with no widgets. Identify highlights the screen it
+  edits. Reopening Settings returns each window to its own screen. Existing layouts migrate
+  automatically.
+- **Video wallpaper.** Play a local file or a folder of clips with sound, loop, shuffle and
+  transitions. Images can also shuffle. Breathing is stronger and available for every image and
+  video transition.
+- **360° video wallpaper.** Equirectangular video files play behind the widgets. The camera can rotate
+  slowly as the video plays.
+- **Umami charts.** The legend identifies daily visitors and pageviews across the last 14 days.
+  Hover or use the arrow keys to see both counts for a date.
+- **AI usage.** The entire circle turns light red when 10% or less of a limit remains.
+
 ## 0.2.3 (2026-11-27)
 
 - **AI usage: Claude's real usage.** An option, off by default, that asks Anthropic every 5 minutes for
