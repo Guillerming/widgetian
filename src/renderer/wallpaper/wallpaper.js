@@ -36,7 +36,7 @@ const startCloud = () => {
   cloud = document.createElement("iframe");
   cloud.className = "layer cloud";
   cloud.title = "Cloud Surfing";
-  cloud.src = "./vendor/cloud-surfing/index.html?fps=30&gi=0&speed=50&auto=0&q=low&maxmp=0.4";
+  cloud.src = "./vendor/cloud-surfing/index.html?fps=30&gi=0&speed=50&auto=0&q=low&maxmp=0.6";
   cloud.addEventListener("load", sendCloud);
   vignette = h("div", { class: "layer cloud-vignette", hidden: !wallpaper.cloudVignette });
   stage.replaceChildren(cloud, vignette);

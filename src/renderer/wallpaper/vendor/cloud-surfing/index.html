@@ -1137,6 +1137,7 @@ try { if(localStorage.getItem('clouds.prefsVer') !== '10r'){ Object.keys(localSt
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
+<script src="frame-pacer.js"></script>
 <script>
 'use strict';
 const RT = {};   // runtime state shared between the loader, the ground and the frame loop
@@ -2952,7 +2953,7 @@ const PSky = prog(FS_SKY), PCloud = prog((LAYERS ? FS_CLOUD : FS_CLOUD0)(STEPS))
 // ---------------------------------------------------------------- targets
 let PComp = GSEL > 0 ? PCompI : PCompC;
 RT.gimg.then(() => { if(RT.gfallback){ GSEL = 0; PComp = PCompC; } });   // both ground variants compiled, switched live
-let widgetianMaxMp = .4;
+let widgetianMaxMp = .6;
 let W = 0, H = 0, CW = 0, CH = 0, scale = qn('scale', TR.scale);
 let fProbe = null, tProbe = null;
 let tCur, tDep, fCur, tHist = [], fHist = [], hi = 0, tHdr, fHdr, bloom = [], reset = 1;
@@ -3229,10 +3230,11 @@ addEventListener('message', e => {
     widgetianSettings = e.data.settings;
     const newPerformance = JSON.stringify([widgetianSettings.cloudAutoPerformance, widgetianSettings.cloudResolution, widgetianSettings.cloudQuality, widgetianSettings.cloudFps]);
     if(oldPerformance !== newPerformance || !window.widgetianConfigured){
-      widgetianMaxMp = widgetianSettings.cloudAutoPerformance ? .4 : widgetianSettings.cloudResolution / 100 * 2.1;
+      widgetianMaxMp = widgetianSettings.cloudAutoPerformance ? .6 : widgetianSettings.cloudResolution / 100 * 2.1;
+      widgetianPerfSum = 0; widgetianPerfFrames = 0; widgetianStable = 0; widgetianSlow = 0; widgetianPacer.reset();
       fpsCap = widgetianSettings.cloudAutoPerformance ? 30 : widgetianSettings.cloudFps;
       setQ(widgetianSettings.cloudAutoPerformance ? 0 : ({low:0, medium:1, high:2}[widgetianSettings.cloudQuality] ?? 0));
-      budget = Math.min(budget, widgetianMaxMp * .35);
+      budget = Math.min(budget, Math.max(.12, widgetianMaxMp * .35));
       resize(true);
     }
     S.cov = Math.max(0, Math.min(1, widgetianSettings.cloudCoverage / 100));
@@ -3320,7 +3322,8 @@ const AUTO = qn('auto', 1) > 0, FIXED = Q.has('scale'), SHOT = Q.has('shot');
 const M = 360000; const ZOOM = Math.max(.2, qn('zoom', 1));
 function setQ(v){ qv = v; TR = trAt(Math.min(qv, 2)); budget = budAt(qv); tierName = qName(); resize(); }
 function setTier(n){ qMode = n === 'auto' ? 'auto' : ({desktop:'high', laptop:'medium', mobile:'low'}[n] || n); if(qMode !== 'auto') setQ(QL[qMode]); ceilQ = 9; slowN = 0; reset = 1; syncQ(); }
-let widgetianPerfSum = 0, widgetianPerfFrames = 0, widgetianPerfLast = 0, widgetianStable = 0;
+let widgetianPerfSum = 0, widgetianPerfFrames = 0, widgetianPerfLast = 0, widgetianStable = 0, widgetianSlow = 0;
+const widgetianPacer = createWidgetianFramePacer();
 let loopOn = true;
 function step(now){
   if(!SHOT && document.hidden){ loopOn = false; return; }   // zero GPU work while hidden
@@ -3330,7 +3333,7 @@ function step(now){
     warmN++; el('lbar').style.width = (10 + 90*warmN/WARM).toFixed(0) + '%';
     if(warmN === WARM){ setTimeout(() => { el('load').classList.add('done'); document.body.classList.remove('loading'); }, 30); fpsAcc = 0; fpsN = 0; lastInput = performance.now(); }
   }
-  if(fpsCap && !SHOT && now - tPrev < 1000/fpsCap - 5){ requestAnimationFrame(step); return; }
+  if(!SHOT && !widgetianPacer.shouldRender(now, fpsCap)){ requestAnimationFrame(step); return; }
   let dt = Math.min(.1, (now - tPrev)/1000); tPrev = now; if(SHOT) dt = 0.016; if(!SHOT && warmN < WARM) dt = 0; const warming = !SHOT && warmN < WARM;
   const dtRaw = dt; dtS += (Math.min(dt, .05) - dtS)*.2; if(dt < .1 && !warming) dt = dtS;
   time += dt; frame++;
@@ -3354,9 +3357,19 @@ function step(now){
     if(widgetianPerfFrames >= 60 && now - widgetianPerfLast > 4000){
       const avg = widgetianPerfSum / widgetianPerfFrames;
       let next = widgetianMaxMp;
-      if(avg > .038){ next = Math.max(.06, widgetianMaxMp * .8); widgetianStable = 0; }
-      else if(avg < .035 && ++widgetianStable >= 4){ next = Math.min(.5, widgetianMaxMp * 1.08); widgetianStable = 0; }
-      if(Math.abs(next - widgetianMaxMp) > .005){ widgetianMaxMp = next; budget = Math.min(.15, next * .3); resize(true); }
+      if(avg > (1 / fpsCap) * 1.25){
+        widgetianStable = 0;
+        if(widgetianMaxMp > .36 + .005){ next = Math.max(.36, widgetianMaxMp * .85); widgetianSlow = 0; }
+        else if(++widgetianSlow >= 2 && fpsCap > 15){ fpsCap = fpsCap > 20 ? 20 : 15; widgetianSlow = 0; }
+      } else {
+        widgetianSlow = 0;
+        if(avg < (1 / fpsCap) * 1.08 && ++widgetianStable >= 8){
+          if(fpsCap < 30){ fpsCap = fpsCap < 20 ? 20 : 30; }
+          else next = Math.min(.9, widgetianMaxMp * 1.08);
+          widgetianStable = 0;
+        }
+      }
+      if(Math.abs(next - widgetianMaxMp) > .005){ widgetianMaxMp = next; budget = Math.min(.2, Math.max(.12, next * .35)); resize(true); }
       widgetianPerfLast = now; widgetianPerfSum = 0; widgetianPerfFrames = 0;
     }
   }
@@ -3455,7 +3468,7 @@ function step(now){
 document.addEventListener('visibilitychange', () => {
   if(SHOT) return;
   if(document.hidden) return;
-  reset = 1; tPrev = performance.now(); if(!loopOn){ loopOn = true; requestAnimationFrame(step); } });
+  reset = 1; tPrev = performance.now(); widgetianPacer.reset(); if(!loopOn){ loopOn = true; requestAnimationFrame(step); } });
 syncUI(); showUI();
 RT.gimg.then(() => { gReady = true; el('lbar').style.width = '10%'; });
 if(!SHOT) requestAnimationFrame(step); else { resize(true); el('load').classList.add('done'); document.body.classList.remove('loading'); ['ui','hud','help','vc'].forEach(i=>el(i).style.display='none'); }

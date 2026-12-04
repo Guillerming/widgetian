@@ -3,6 +3,10 @@
 What changed in each version of Widgetian. The newest comes first; each release on GitHub uses its
 section as release notes (`npm run release-notes`).
 
+## 0.4.1 (2026-12-04)
+
+- **Cloud Surfing on 75 Hz displays.** Improved frame pacing and kept a minimum image quality; automatic mode lowers the frame rate when needed instead of making the image excessively blurry.
+
 ## 0.4.0 (2026-12-04)
 
 - **One settings window.** Choose the screen from the title bar and optionally link wallpapers across displays.

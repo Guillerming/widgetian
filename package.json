@@ -1,7 +1,7 @@
 {
   "name": "widgetian",
   "productName": "Widgetian",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Glass desktop widgets for macOS.",
   "author": "Guillerming <https://guillerming.es>",
   "homepage": "https://guillerming.es/projects/widgetian",
@@ -28,7 +28,7 @@
   "build": {
     "appId": "es.guillerming.widgetian",
     "productName": "Widgetian",
-    "copyright": "\u00a9 2026 Guillerming",
+    "copyright": "© 2026 Guillerming",
     "directories": {
       "output": "dist",
       "buildResources": "build"
