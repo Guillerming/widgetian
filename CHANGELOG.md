@@ -3,7 +3,7 @@
 What changed in each version of Widgetian. The newest comes first; each release on GitHub uses its
 section as release notes (`npm run release-notes`).
 
-## Unreleased
+## 0.4.0 (2026-12-04)
 
 - **One settings window.** Choose the screen from the title bar and optionally link wallpapers across displays.
 - **Wallpaper controls.** Compact icons for playback and Cloud Surfing times, a soft vignette and local-time synchronisation.
