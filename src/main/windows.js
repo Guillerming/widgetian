@@ -25,7 +25,7 @@ export const webPreferences = (extra = {}) => ({
 
 /** key `${kind}:${displayId}` → BrowserWindow */
 const desktopWindows = new Map();
-const settingsWindows = new Map();
+const settingsWindows = new Map(); // one entry, key "settings"
 const identifiers = new Map();
 const sentConfig = new WeakMap();
 let widgetsHidden = false;
@@ -87,7 +87,7 @@ const wantedWindows = (config) => {
     const { wallpaper, widgets } = displayConfig(config, display.id);
     return [
       ...(drawsWallpaper(wallpaper) ? [{ kind: "wallpaper", display }] : []),
-      ...(widgets.length ? [{ kind: "widgets", display }] : []),
+      ...(widgets.length || wallpaper.mode === "cloud-surfing" ? [{ kind: "widgets", display }] : []),
     ];
   });
 };
@@ -155,6 +155,11 @@ export const setHotRects = (webContents, rects) => {
 
 export const startPointerTracking = (getPoint) => trackPointer(widgetsWindows, getPoint);
 
+export const sendWallpaperCommand = (id, command) => {
+  const window = desktopWindows.get(`wallpaper:${id}`);
+  if (window && !window.isDestroyed()) window.webContents.send("wallpaper:command", command);
+};
+
 export const displayName = (display) => display.label || `Display ${display.id}`;
 
 const settingsTitle = (display) => {
@@ -182,42 +187,52 @@ const createSettings = (display, section, focus) => {
   window.on("page-title-updated", (event) => event.preventDefault());
   window.loadURL(`${APP_URL}/renderer/settings/index.html${section ? `#${encodeURIComponent(section)}` : ""}`);
   window.once("ready-to-show", () => focus ? window.show() : window.showInactive());
-  window.once("closed", () => settingsWindows.delete(display.id));
+  window.once("closed", () => settingsWindows.delete("settings"));
   window.setTitle(title);
   return window;
 };
 
-/** Reopening Settings always returns each window to the screen it edits. */
-export const openSettings = (section = "", focusId = screen.getPrimaryDisplay().id) => {
-  for (const display of screen.getAllDisplays()) {
-    const focus = display.id === focusId;
-    const window = settingsWindows.get(display.id);
-    if (!window || window.isDestroyed()) {
-      settingsWindows.set(display.id, createSettings(display, focus ? section : "", focus));
-      continue;
-    }
-    const bounds = window.getNormalBounds();
-    window.setBounds(centeredBounds(display, bounds.width, bounds.height));
-    if (focus && section) window.webContents.send("settings:section", section);
-    if (focus) window.show();
-    else window.showInactive();
+/** Open one settings window; the selected display is independent of its position. */
+export const openSettings = (section = "", focusId = null) => {
+  const display = screen.getAllDisplays().find((entry) => entry.id === focusId) ?? screen.getPrimaryDisplay();
+  let window = settingsWindows.get("settings");
+  if (!window || window.isDestroyed()) {
+    window = createSettings(display, section, true);
+    settingsWindows.set("settings", window);
+    return;
   }
+  if (focusId !== null && window.displayId !== display.id) window.webContents.send("display:request-select", display.id);
+  if (section) window.webContents.send("settings:section", section);
+  window.show();
+  window.focus();
+};
+
+export const availableDisplays = (id) => ({
+  selected: id,
+  displays: screen.getAllDisplays().map((display, _index, all) => ({
+    id: display.id,
+    label: `${displayName(display)}${all.filter((other) => displayName(other) === displayName(display)).length > 1 ? ` (#${display.id})` : ""}`,
+  })),
+});
+
+export const selectSettingsDisplay = (contents, id) => {
+  const window = BrowserWindow.fromWebContents(contents);
+  if (window?.kind !== "settings") throw new Error("Only settings can choose a display.");
+  const display = screen.getAllDisplays().find((entry) => entry.id === id);
+  if (!display) throw new Error("This display is disconnected.");
+  window.displayId = display.id;
+  window.setTitle(settingsTitle(display));
+  return availableDisplays(display.id);
 };
 
 export const syncSettingsDisplays = () => {
-  if (settingsWindows.size === 0) return;
+  const window = settingsWindows.get("settings");
+  if (!window || window.isDestroyed()) return;
   const displays = screen.getAllDisplays();
-  for (const [id, window] of settingsWindows) {
-    if (!displays.some((display) => display.id === id)) window.destroy();
+  if (!displays.some((display) => display.id === window.displayId)) {
+    window.webContents.send("display:request-select", screen.getPrimaryDisplay().id);
   }
-  for (const display of displays) {
-    const window = settingsWindows.get(display.id);
-    if (!window) settingsWindows.set(display.id, createSettings(display, "", false));
-    else {
-      window.setTitle(settingsTitle(display));
-      window.webContents.send("display:name", settingsTitle(display));
-    }
-  }
+  window.webContents.send("display:list-changed", availableDisplays(window.displayId));
 };
 
 export const settingsWindowFor = (contents) => {

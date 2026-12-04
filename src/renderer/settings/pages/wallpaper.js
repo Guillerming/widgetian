@@ -223,6 +223,24 @@ const mediaGroup = (settings, set, kind) => {
   );
 };
 
+const cloudGroup = (settings, set) => group(
+  "Cloud Surfing",
+  h("p", { class: "help" }, "Cloud Surfing by ", h("a", { href: "#", onClick: (event) => { event.preventDefault(); api.openExternal("https://github.com/Aureliengmz/cloud-surfing"); } }, "Aurélien · GitHub")),
+  row("Time of day", select(settings.cloudTime, [
+    { value: "sunrise", label: "Sunrise" }, { value: "noon", label: "Noon" },
+    { value: "sunset", label: "Sunset" }, { value: "night", label: "Night" },
+    { value: "cycle", label: "Cycle" }, { value: "sync", label: "Sync with local time" },
+  ], (cloudTime) => set({ cloudTime }, { structural: true }))),
+  settings.cloudTime === "cycle" ? row("Cycle duration", numberBox(settings.cloudCycleMinutes, 1, 1440, (cloudCycleMinutes) => set({ cloudCycleMinutes })), { help: "Minutes for a full day. Default: 180 minutes." }) : null,
+  row("Cloud coverage", h("input", { type: "range", min: 0, max: 100, step: 1, value: settings.cloudCoverage, onChange: (event) => set({ cloudCoverage: Number(event.target.value) }) }), { help: `${settings.cloudCoverage}% · original default: 32%.` }),
+  row("Vignette", toggle(settings.cloudVignette, (cloudVignette) => set({ cloudVignette })), { help: "Softly darkens the edges to help widgets stand out." }),
+  row("Lock controls", toggle(settings.cloudControlsLocked, (cloudControlsLocked) => set({ cloudControlsLocked })), { help: "When unlocked, the mouse steers gently." }),
+  row("Automatic performance", toggle(settings.cloudAutoPerformance, (cloudAutoPerformance) => set({ cloudAutoPerformance }, { structural: true })), { help: "Adjusts rendering resolution to aim for 30 FPS. Actual performance depends on your Mac and other apps." }),
+  !settings.cloudAutoPerformance ? row("Resolution", h("input", { type: "range", min: 10, max: 100, step: 5, value: settings.cloudResolution, onChange: (event) => set({ cloudResolution: Number(event.target.value) }, { structural: true }) }), { help: `${settings.cloudResolution}% of the original pixel budget.` }) : null,
+  !settings.cloudAutoPerformance ? row("Cloud quality", select(settings.cloudQuality, ["low", "medium", "high"].map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) })), (cloudQuality) => set({ cloudQuality }))) : null,
+  !settings.cloudAutoPerformance ? row("Frame limit", select(String(settings.cloudFps), [15, 24, 30].map((value) => ({ value: String(value), label: `${value} FPS` })), (cloudFps) => set({ cloudFps: Number(cloudFps) }))) : null,
+);
+
 export const wallpaperPage = (ctx) => {
   const settings = ctx.config.wallpaper;
   const { mode } = settings;
@@ -232,13 +250,16 @@ export const wallpaperPage = (ctx) => {
     { value: "gradient", label: "Gradient" },
     { value: "images", label: "Images" },
     { value: "videos", label: "Videos" },
+    { value: "cloud-surfing", label: "Cloud Surfing" },
   ];
   return page(
     "Wallpaper",
     "Choose what this display shows behind its widgets.",
+    ctx.displays.displays.length > 1 ? group("", row("Link screens", toggle(ctx.config.general.linkScreens, (linkScreens) => updatePart(ctx, "general", { linkScreens }, { structural: true })), { help: "Use the selected screen's wallpaper on every screen." })) : null,
     group("", row("Wallpaper", segmented(mode, modes, (next) => set({ mode: next }, { structural: true }), "Wallpaper"))),
     mode === "gradient" ? gradientGroup(ctx, set) : null,
     mode === "images" ? mediaGroup(settings, set, "image") : null,
     mode === "videos" ? mediaGroup(settings, set, "video") : null,
+    mode === "cloud-surfing" ? cloudGroup(settings, set) : null,
   );
 };

@@ -18,6 +18,9 @@ let lastSaved;
 let saving = false;
 let incoming = null;
 let savedTimer = null;
+let displays = { selected: null, displays: [] };
+let switching = false;
+let saveFailed = false;
 
 const showSaveState = (text) => {
   saveState.textContent = text;
@@ -34,6 +37,7 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 const save = async () => {
   if (saving || same(lastSaved, config)) return;
   saving = true;
+  saveFailed = false;
   showSaveState("Saving…");
   try {
     while (!same(lastSaved, config)) {
@@ -45,6 +49,7 @@ const save = async () => {
     }
     showSaveState("Saved");
   } catch (error) {
+    saveFailed = true;
     showSaveState(`Could not save (${error.message})`);
   } finally {
     saving = false;
@@ -71,6 +76,9 @@ const ctx = {
   },
   get info() {
     return info;
+  },
+  get displays() {
+    return displays;
   },
   update,
   go,
@@ -103,12 +111,40 @@ const isTyping = () => content.contains(document.activeElement) && document.acti
 const start = async () => {
   [config, info] = await Promise.all([api.config.get(), api.appInfo()]);
   lastSaved = config;
-  const title = document.getElementById("display-title");
-  title.textContent = info.settingsTitle;
+  const selector = document.getElementById("display-selector");
+  const showDisplays = (value) => {
+    displays = value;
+    replace(selector, value.displays.map(({ id, label }) => h("option", { value: String(id), selected: id === value.selected }, label)));
+    selector.hidden = value.displays.length < 2;
+  };
+  const selectDisplay = async (id) => {
+    if (switching || id === displays.selected) return;
+    switching = true;
+    selector.disabled = true;
+    content.inert = true;
+    try {
+      // Do not let an in-flight save land on the newly selected screen.
+      while (saving) await new Promise((resolve) => setTimeout(resolve, 25));
+      if (!same(lastSaved, config)) await save();
+      if (saveFailed) { showDisplays(displays); return; }
+      const next = await api.selectDisplay(id);
+      config = next.config;
+      lastSaved = config;
+      incoming = null;
+      showDisplays(next);
+      renderPage();
+    } catch (error) {
+      showSaveState(`Could not change screen (${error.message})`);
+      showDisplays(displays);
+    } finally { selector.disabled = false; content.inert = false; switching = false; }
+  };
+  showDisplays(await api.listDisplays());
+  selector.addEventListener("change", () => { void selectDisplay(Number(selector.value)); });
   document.getElementById("identify-display").addEventListener("click", () => {
     api.identifyDisplay().catch((error) => showSaveState(error.message));
   });
-  api.onDisplayName((name) => { title.textContent = name; });
+  api.onDisplaysChanged((value) => { showDisplays(value); renderPage(); });
+  api.onDisplaySelectRequested((id) => { void selectDisplay(id); });
   renderSidebar();
   renderPage();
 

@@ -28,7 +28,7 @@ Widgetian starts at login (turn it off in **General**). It has no Dock icon.
 | Power | Battery rings for this Mac and connected Bluetooth devices. | — |
 | System | CPU load per core and temperature (Apple silicon), memory as Activity Monitor counts it, free disk space as Finder counts it. | Not on the desktop at first: add it in **Layout** |
 | Music | Plays a folder of songs: shuffle, artist lock, media keys, Now Playing. | A music folder |
-| Wallpaper picker | Swatches to switch the gradient wallpaper from the desktop. | — |
+| Wallpaper picker | Controls for the active wallpaper; hidden for System. | — |
 | Calendar | Today's and the next days' events, the current one highlighted. | iCal addresses (Google, iCloud, Outlook…) |
 | To do | A checklist you edit on the desktop. Items can carry a note to copy. | — |
 | AI usage | What is left of your Claude Code and Codex plans, and whether they are working. | Claude: real usage (opt-in) or the statusline (below) |
@@ -38,7 +38,7 @@ Widgetian starts at login (turn it off in **General**). It has no Dock icon.
 The **wallpaper** is drawn by Widgetian, under your desktop icons or over them to hide them: an animated mesh gradient (eight
 themes inspired by classic macOS wallpapers, plus gradients of your own; any of them can be hidden), a
 local picture, a local video, a folder of either with shuffle and transitions, or **System** for the macOS
-wallpaper. Images and videos can breathe through any of the transitions. Videos start muted by default
+wallpaper, or Cloud Surfing, a volumetric cloud flight by Aurélien. Cloud Surfing can follow local time, has an optional vignette and adapts rendering resolution for performance. Images and videos can breathe through any of the transitions. Videos start muted by default
 and can loop. In **Wallpaper › Videos**, choose **360°** for an equirectangular file. It plays
 behind the widgets like any other wallpaper, and **Rotate camera** slowly turns the view as it plays.
 
@@ -112,9 +112,10 @@ Everything lives in one file:
 ~/Library/Application Support/Widgetian/config.json
 ```
 
-Settings opens a window on each connected display, even with an empty layout. The title names the
-target display and **Identify** highlights it. Opening Settings again puts the windows back on their
-own displays. General settings are shared. Layout, widgets and wallpaper are saved per display.
+Settings has one window. Use the screen selector in its title bar to choose which display to edit;
+**Identify** highlights that display. General settings are shared. Layout, widgets and wallpaper are
+saved per display. In Wallpaper, **Link screens** copies the selected wallpaper to every display and
+keeps subsequent wallpaper changes in sync; unlinking leaves each screen with its current settings.
 The first launch migrates the old layout and wallpaper. Widgetian watches the file for external
 edits. **Settings › Advanced** has a JSON editor for the current display.
 
@@ -161,7 +162,7 @@ Add `--update-install` to install what the feed offers without clicking.
 src/
   main/            Electron main process
     index.js         menu bar icon, app lifecycle
-    windows.js       wallpaper, widgets and settings windows per display
+    windows.js       wallpaper and widgets windows per display; one settings window
     native.js        desktop window levels through the Objective-C runtime (koffi)
     pointer.js       makes widgets clickable and the rest of the desktop click-through
     desktop-icons.js hides the Finder's desktop icons while Widgetian runs (macOS 14+); the wallpaper

@@ -16,6 +16,7 @@ const prefsOf = (settings) => {
     breathing: settings[`${kind}Breathing`],
     loop: kind === "image" || settings.videoLoop,
     muted: settings.videoMuted,
+    paused: settings.videoPaused,
     projection: settings.videoProjection,
     rotate: settings.videoRotate,
     delay: settings.imageMinutes * 60 * 1000,
@@ -139,6 +140,7 @@ export const createMediaWallpaper = (stage, api) => {
         }, { once: true });
       }
       present(media);
+      if (video && prefs.paused) element.pause();
     };
     const timeout = setTimeout(fail, LOAD_TIMEOUT_MS);
     pending = { media, cancel: () => { cleanup(); release(media); } };
@@ -180,6 +182,10 @@ export const createMediaWallpaper = (stage, api) => {
       if (current.element instanceof HTMLVideoElement) {
         if (next.projection !== prior.projection || next.rotate !== prior.rotate) setProjection(current);
         current.element.muted = next.muted;
+        if (next.paused !== prior.paused) {
+          if (next.paused) current.element.pause();
+          else current.element.play().catch(() => {});
+        }
         current.element.loop = next.loop && files.length === 1;
         if (next.loop && !prior.loop && current.element.ended) {
           if (current.element.loop) current.element.play().catch(() => {});
@@ -190,5 +196,5 @@ export const createMediaWallpaper = (stage, api) => {
     if (next.delay !== prior.delay) schedule();
   };
 
-  return { apply, stop };
+  return { apply, stop, next: () => advance() };
 };

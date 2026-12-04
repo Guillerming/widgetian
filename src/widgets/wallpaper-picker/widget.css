@@ -35,3 +35,7 @@
 @media (prefers-reduced-motion: reduce) {
   .wallpaper-picker .swatch { transition: none; }
 }
+.wallpaper-picker .wp-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; }
+.wallpaper-picker .wp-icon { display: grid; place-items: center; width: 32px; height: 32px; padding: 5px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; }
+.wallpaper-picker .wp-icon:hover, .wallpaper-picker .wp-icon:focus-visible { background: var(--hover); color: var(--ink); }
+.wallpaper-picker .wp-icon[aria-pressed="true"] { background: var(--highlight); color: var(--ink); }

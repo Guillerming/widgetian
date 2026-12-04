@@ -17,6 +17,37 @@ const stage = document.getElementById("stage");
 const media = createMediaWallpaper(stage, api);
 let wallpaper = null;
 let onBattery = false;
+let cloud = null;
+let cloudTimer = null;
+let vignette = null;
+let tilt = null;
+window.addEventListener("deviceorientation", (event) => {
+  if (Number.isFinite(event.gamma)) tilt = Math.max(-1, Math.min(1, event.gamma / 30));
+});
+const stopCloud = () => {
+  clearInterval(cloudTimer);
+  cloudTimer = null;
+  cloud?.remove();
+  cloud = null;
+  vignette = null;
+};
+const sendCloud = () => cloud?.contentWindow?.postMessage({ type: "widgetian-config", settings: wallpaper }, "app://widgetian");
+const startCloud = () => {
+  cloud = document.createElement("iframe");
+  cloud.className = "layer cloud";
+  cloud.title = "Cloud Surfing";
+  cloud.src = "./vendor/cloud-surfing/index.html?fps=30&gi=0&speed=50&auto=0&q=low&maxmp=0.4";
+  cloud.addEventListener("load", sendCloud);
+  vignette = h("div", { class: "layer cloud-vignette", hidden: !wallpaper.cloudVignette });
+  stage.replaceChildren(cloud, vignette);
+  cloudTimer = setInterval(async () => {
+    if (!cloud || wallpaper.cloudControlsLocked) return;
+    try {
+      const pointer = await api.wallpaper.pointer();
+      cloud?.contentWindow?.postMessage({ type: "widgetian-steer", value: tilt ?? pointer }, "app://widgetian");
+    } catch (error) { console.error("Cloud Surfing pointer", error); }
+  }, 100);
+};
 
 // ---------- gradient ----------
 let shader = null;
@@ -78,6 +109,14 @@ const stopGradient = () => {
 const apply = (next) => {
   const previous = wallpaper;
   wallpaper = next;
+  if (next.mode === "cloud-surfing") {
+    stopGradient();
+    media.stop();
+    if (!cloud) startCloud();
+    else { vignette.hidden = !next.cloudVignette; sendCloud(); }
+    return;
+  }
+  stopCloud();
   if (next.mode === "gradient") {
     if (shader) {
       const gradientOptions = ({ theme, customThemes, speed, pauseOnBattery }) => JSON.stringify([theme, customThemes, speed, pauseOnBattery]);
@@ -97,6 +136,7 @@ const start = async () => {
   const [config, info] = await Promise.all([api.config.get(), api.appInfo()]);
   onBattery = info.onBattery;
   api.config.onChange((next) => apply(next.wallpaper));
+  api.wallpaper.onCommand((command) => { if (command === "next" && ["images", "videos"].includes(wallpaper?.mode)) media.next(); });
   await apply(config.wallpaper);
   api.wallpaper.onBattery((value) => {
     onBattery = value;

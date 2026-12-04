@@ -27,6 +27,10 @@ contextBridge.exposeInMainWorld("widgetian", {
   },
   wallpaper: {
     setTheme: (themeId) => call("wallpaper:set-theme", themeId),
+    pointer: () => call("wallpaper:pointer"),
+    update: (values) => call("wallpaper:update", values),
+    command: (action) => call("wallpaper:command", action),
+    onCommand: subscribe("wallpaper:command"),
     onBattery: subscribe("power:on-battery"),
   },
   source: (name, params, options) => call("source:read", name, params, options),
@@ -51,6 +55,10 @@ contextBridge.exposeInMainWorld("widgetian", {
   },
   setHotRects: (rects) => ipcRenderer.send("desktop:hot-rects", rects),
   identifyDisplay: () => call("display:identify"),
+  listDisplays: () => call("display:list"),
+  selectDisplay: (id) => call("display:select", id),
+  onDisplaysChanged: subscribe("display:list-changed"),
+  onDisplaySelectRequested: subscribe("display:request-select"),
   onDisplayName: subscribe("display:name"),
   onSettingsSection: subscribe("settings:section"),
 });

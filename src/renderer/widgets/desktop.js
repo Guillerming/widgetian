@@ -9,6 +9,7 @@ const api = window.widgetian;
 const params = new URLSearchParams(location.search);
 const columnsElement = document.getElementById("columns");
 const byline = document.getElementById("byline");
+const cloudCredit = document.getElementById("cloud-credit");
 
 /** widget id → { type, key, element, cleanups } */
 const mounted = new Map();
@@ -95,6 +96,7 @@ const applyLayout = ({ layout }) => {
 };
 
 const apply = (config) => {
+  cloudCredit.hidden = config.wallpaper.mode !== "cloud-surfing";
   applyLayout(config);
   const wanted = new Set();
   columnsOf(config).forEach((widgets, index) => {
@@ -142,7 +144,7 @@ const scheduleReport = () => {
 const resizes = new ResizeObserver(scheduleReport);
 
 const watchRects = () => {
-  resizes.observe(byline);
+  resizes.observe(byline.parentElement);
   window.addEventListener("resize", scheduleReport);
   document.addEventListener("animationend", scheduleReport);
 };
@@ -154,6 +156,7 @@ const start = async () => {
     event.preventDefault();
     openLink(info.productPage);
   });
+  cloudCredit.addEventListener("click", (event) => { event.preventDefault(); openLink("https://github.com/Aureliengmz/cloud-surfing"); });
   apply(config);
   api.config.onChange(apply);
 };

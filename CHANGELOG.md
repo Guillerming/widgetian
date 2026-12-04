@@ -3,6 +3,16 @@
 What changed in each version of Widgetian. The newest comes first; each release on GitHub uses its
 section as release notes (`npm run release-notes`).
 
+## Unreleased
+
+- **One settings window.** Choose the screen from the title bar and optionally link wallpapers across displays.
+- **Wallpaper controls.** Compact icons for playback and Cloud Surfing times, a soft vignette and local-time synchronisation.
+
+- **Cloud Surfing performance.** Conservative adaptive resolution targeting 30 FPS, plus manual resolution, quality and frame-limit controls.
+- **Wallpaper widget.** Shows controls for the active background, including playback and media options, or hides for the system wallpaper.
+
+- **Cloud Surfing wallpaper.** Fly through clouds with configurable time, day cycle, coverage and optional pointer steering. Based on Aurélien’s Cloud Surfing, credited in Settings and on the desktop.
+
 ## 0.3.0 (2026-12-02)
 
 - **Settings for each display.** Choose widgets, layout and wallpaper per screen. Every connected

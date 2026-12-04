@@ -99,3 +99,44 @@ describe("wallpaper videos", () => {
     assert.equal(Object.hasOwn(wallpaper, "youtubeUrl"), false);
   });
 });
+
+test("Cloud Surfing settings use the original coverage and survive normalisation", () => {
+  const defaults = normalizeConfig({ wallpaper: { mode: "cloud-surfing" } }).wallpaper;
+  assert.equal(defaults.cloudTime, "sunset");
+  assert.equal(defaults.cloudCycleMinutes, 180);
+  assert.equal(defaults.cloudCoverage, 32);
+  assert.equal(defaults.cloudControlsLocked, false);
+  const changed = normalizeConfig({ wallpaper: { mode: "cloud-surfing", cloudTime: "cycle", cloudCycleMinutes: 240, cloudCoverage: 75, cloudControlsLocked: true } }).wallpaper;
+  assert.equal(changed.mode, "cloud-surfing");
+  assert.equal(changed.cloudTime, "cycle");
+  assert.equal(changed.cloudCycleMinutes, 240);
+  assert.equal(changed.cloudCoverage, 75);
+  assert.equal(changed.cloudControlsLocked, true);
+});
+
+test("Cloud Surfing performance defaults and manual values are normalised", () => {
+  const defaults = wallpaperOf({ mode: "cloud-surfing" });
+  assert.equal(defaults.cloudAutoPerformance, true);
+  assert.equal(defaults.cloudResolution, 25);
+  assert.equal(defaults.cloudQuality, "low");
+  assert.equal(defaults.cloudFps, 30);
+  const manual = wallpaperOf({ cloudAutoPerformance: false, cloudResolution: 5, cloudQuality: "medium", cloudFps: 15 });
+  assert.equal(manual.cloudAutoPerformance, false);
+  assert.equal(manual.cloudResolution, 10);
+  assert.equal(manual.cloudQuality, "medium");
+  assert.equal(manual.cloudFps, 15);
+});
+
+test("video pause state can be saved independently of sound and loop", () => {
+  const settings = wallpaperOf({ mode: "videos", videoPaused: true, videoMuted: false, videoLoop: true });
+  assert.equal(settings.videoPaused, true);
+  assert.equal(settings.videoMuted, false);
+  assert.equal(settings.videoLoop, true);
+});
+
+test("Cloud Surfing supports local-time sync and a default-on vignette", () => {
+  assert.equal(wallpaperOf({}).cloudVignette, true);
+  const settings = wallpaperOf({ cloudTime: "sync", cloudVignette: false });
+  assert.equal(settings.cloudTime, "sync");
+  assert.equal(settings.cloudVignette, false);
+});

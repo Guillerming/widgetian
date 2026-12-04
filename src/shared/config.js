@@ -16,6 +16,7 @@ const DEFAULT_GENERAL = {
   openAtLogin: true,
   hideDesktopIcons: false,
   checkForUpdates: true,
+  linkScreens: false,
   // "primary" | "all" | "one"; displayId and displayLabel say which one.
   display: "primary",
   displayId: 0,
@@ -23,7 +24,7 @@ const DEFAULT_GENERAL = {
 };
 const DEFAULT_LAYOUT = { columns: 5, edge: 24, gap: 12 };
 // "system": no wallpaper of Widgetian's, so macOS shows its own (called "off" before 0.2.2).
-export const WALLPAPER_MODES = ["system", "gradient", "images", "videos"];
+export const WALLPAPER_MODES = ["system", "gradient", "images", "videos", "cloud-surfing"];
 export const IMAGE_EFFECTS = ["none", "dim", "blur", "drift"];
 const DEFAULT_WALLPAPER = {
   mode: "gradient",
@@ -41,12 +42,22 @@ const DEFAULT_WALLPAPER = {
   imageBreathing: true,
   videoPath: "",
   videoMuted: true,
+  videoPaused: false,
   videoLoop: true,
   videoShuffle: false,
   videoEffect: "none",
   videoBreathing: true,
   videoProjection: "flat",
   videoRotate: true,
+  cloudTime: "sunset",
+  cloudCycleMinutes: 180,
+  cloudCoverage: 32,
+  cloudControlsLocked: false,
+  cloudVignette: true,
+  cloudAutoPerformance: true,
+  cloudResolution: 25,
+  cloudQuality: "low",
+  cloudFps: 30,
   pauseOnBattery: false,
 };
 
@@ -154,12 +165,22 @@ const normalizeWallpaper = (raw) => {
     imageShuffle: given.imageShuffle !== false,
     videoPath: text(given.videoPath),
     videoMuted: given.videoMuted !== false,
+    videoPaused: given.videoPaused === true,
     videoLoop: given.videoLoop !== false,
     videoShuffle: given.videoShuffle === true,
     videoEffect: oneOf(given.videoEffect, IMAGE_EFFECTS, DEFAULT_WALLPAPER.videoEffect),
     videoBreathing: given.videoBreathing !== false,
     videoProjection: oneOf(given.videoProjection, ["flat", "360"], DEFAULT_WALLPAPER.videoProjection),
     videoRotate: (given.videoRotate ?? given.youtubeRotate) !== false,
+    cloudTime: oneOf(given.cloudTime, ["sunrise", "noon", "sunset", "night", "cycle", "sync"], "sunset"),
+    cloudCycleMinutes: clamp(given.cloudCycleMinutes, 1, 1440, 180),
+    cloudCoverage: clamp(given.cloudCoverage, 0, 100, 32),
+    cloudControlsLocked: given.cloudControlsLocked === true,
+    cloudVignette: given.cloudVignette !== false,
+    cloudAutoPerformance: given.cloudAutoPerformance !== false,
+    cloudResolution: clamp(given.cloudResolution, 10, 100, 25),
+    cloudQuality: oneOf(given.cloudQuality, ["low", "medium", "high"], "low"),
+    cloudFps: oneOf(given.cloudFps, [15, 24, 30], 30),
     pauseOnBattery: given.pauseOnBattery === true,
   };
 };
@@ -201,6 +222,7 @@ export const normalizeConfig = (raw) => {
       openAtLogin: general.openAtLogin !== false,
       hideDesktopIcons: general.hideDesktopIcons === true,
       checkForUpdates: general.checkForUpdates !== false,
+      linkScreens: general.linkScreens === true,
       ...(!migrated && {
         display: oneOf(general.display, ["primary", "all", "one"], DEFAULT_GENERAL.display),
         displayId: Number.isFinite(general.displayId) ? general.displayId : DEFAULT_GENERAL.displayId,

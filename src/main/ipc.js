@@ -1,6 +1,6 @@
 // What pages may ask the main process for. Pages are sandboxed and see only window.widgetian
 // (preload.cjs); every request is checked here before it touches the disk, the shell or the network.
-import { app, clipboard, dialog, ipcMain, powerMonitor, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, screen, shell } from "electron";
 import { updateWidgetSettings } from "../shared/config.js";
 import { mergeSettings } from "../shared/settings-merge.js";
 import { displayConfig, updateDisplayConfig } from "./displays.js";
@@ -11,7 +11,7 @@ import { readSource, defaultClaudeLimitsFile } from "./sources/index.js";
 import { readStatusBlock, testScript } from "./sources/status.js";
 import { canHideDesktopIcons } from "./desktop-icons.js";
 import { checkForUpdates, installUpdate, updateState } from "./updater.js";
-import { displayIdFor, displaySettingsTitle, identifyDisplay, openSettings, setHotRects, settingsWindowFor } from "./windows.js";
+import { availableDisplays, displayIdFor, displaySettingsTitle, identifyDisplay, openSettings, selectSettingsDisplay, sendWallpaperCommand, setHotRects, settingsWindowFor } from "./windows.js";
 
 const SELF_SAVING_TYPES = new Set(["todo"]);
 const MAX_ACTION_LENGTH = 100;
@@ -94,6 +94,15 @@ export const registerIpc = ({ store }) => {
   const statusKey = (event, widgetId) => `${displayIdFor(event.sender)}/${widgetId}`;
 
   handle("config:get", (event) => scoped(event));
+  handle("wallpaper:pointer", (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window?.kind !== "wallpaper") throw new Error("Only wallpaper windows can read the pointer.");
+    const { x, width } = window.getBounds();
+    const point = screen.getCursorScreenPoint();
+    const bounds = window.getBounds();
+    if (point.x < x || point.x >= x + width || point.y < bounds.y || point.y >= bounds.y + bounds.height) return 0;
+    return (point.x - x) / width * 2 - 1;
+  });
 
   handle("config:save", (event, before, after) => {
     requireSettings(event);
@@ -107,6 +116,24 @@ export const registerIpc = ({ store }) => {
     if (!SELF_SAVING_TYPES.has(widget.type)) throw new Error("This widget's settings are changed in Settings.");
     return updateWidgetSettings(config, widgetId, () => settings);
   }));
+
+  const requireWallpaperWidget = (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window?.kind !== "widgets" || !scoped(event).widgets.some((widget) => widget.type === "wallpaper-picker")) throw new Error("Only the wallpaper widget can do that.");
+  };
+  const widgetWallpaperKeys = new Set(["imagesFolder", "imageMinutes", "imageEffect", "imageShuffle", "imageBreathing", "videoPath", "videoMuted", "videoLoop", "videoShuffle", "videoEffect", "videoBreathing", "videoProjection", "videoRotate", "videoPaused", "cloudCoverage", "cloudTime"]);
+  handle("wallpaper:update", (event, values) => {
+    requireWallpaperWidget(event);
+    if (!values || typeof values !== "object" || Object.keys(values).some((key) => !widgetWallpaperKeys.has(key))) throw new Error("Invalid wallpaper setting.");
+    return updateScoped(event, (config) => ({ ...config, wallpaper: { ...config.wallpaper, ...values } }));
+  });
+  handle("wallpaper:command", (event, action) => {
+    requireWallpaperWidget(event);
+    if (action !== "next" || !["images", "videos"].includes(scoped(event).wallpaper.mode)) throw new Error("Invalid wallpaper action.");
+    const config = scoped(event);
+    const ids = config.general.linkScreens ? screen.getAllDisplays().map((display) => display.id) : [displayIdFor(event.sender)];
+    for (const id of ids) sendWallpaperCommand(id, action);
+  });
 
   handle("wallpaper:set-theme", (event, themeId) => updateScoped(event, (config) => {
     const theme = gradientsOf(config.wallpaper).find((entry) => entry.id === themeId);
@@ -134,8 +161,15 @@ export const registerIpc = ({ store }) => {
     return testScript(code);
   });
 
+  const requireWallpaperChooser = (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window?.kind === "settings") return window;
+    requireWallpaperWidget(event);
+    return window;
+  };
+
   handle("dialog:choose-image", async (event) => {
-    const window = requireSettings(event);
+    const window = requireWallpaperChooser(event);
     const result = await dialog.showOpenDialog(window, {
       properties: ["openFile"],
       filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "svg", "webp", "avif", "gif"] }],
@@ -144,7 +178,7 @@ export const registerIpc = ({ store }) => {
   });
 
   handle("dialog:choose-video", async (event) => {
-    const window = requireSettings(event);
+    const window = requireWallpaperChooser(event);
     const result = await dialog.showOpenDialog(window, {
       properties: ["openFile"],
       filters: [{ name: "Videos", extensions: ["mp4", "m4v", "mov", "webm", "ogv"] }],
@@ -153,7 +187,7 @@ export const registerIpc = ({ store }) => {
   });
 
   handle("dialog:choose-folder", async (event, defaultPath) => {
-    const window = requireSettings(event);
+    const window = requireWallpaperChooser(event);
     const start = typeof defaultPath === "string" && defaultPath ? defaultPath.replace(/^~(?=\/)/, app.getPath("home")) : undefined;
     const result = await dialog.showOpenDialog(window, {
       properties: ["openDirectory", "createDirectory"],
@@ -189,6 +223,15 @@ export const registerIpc = ({ store }) => {
     return true;
   });
 
+  handle("display:list", (event) => {
+    requireSettings(event);
+    return availableDisplays(displayIdFor(event.sender));
+  });
+  handle("display:select", (event, id) => {
+    requireSettings(event);
+    const displays = selectSettingsDisplay(event.sender, id);
+    return { ...displays, config: scoped(event) };
+  });
   handle("display:identify", (event) => {
     requireSettings(event);
     identifyDisplay(displayIdFor(event.sender));

@@ -119,7 +119,8 @@ ul { list-style: none; }
   gap: 12px;
   -webkit-app-region: drag;
 }
-.titlebar button { -webkit-app-region: no-drag; }
+.titlebar button, .titlebar select { -webkit-app-region: no-drag; }
+.titlebar select { max-width: 220px; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; color: inherit; background: rgba(0,0,0,.24); font: inherit; }
 .display-title { align-self: center; margin-inline-end: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
 .save-state { font-size: 11px; color: var(--text-3); }
 .content { flex: 1; min-height: 0; overflow-y: auto; padding: 0 32px 40px; }

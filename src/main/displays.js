@@ -62,7 +62,7 @@ export const syncDisplayProfiles = (config, displays, primaryId) => {
       profiles[index] = { ...profiles[index], id };
       matched.add(index);
     } else {
-      profiles.push({ id, label, wallpaper: { mode: "system" }, widgets: [] });
+      profiles.push({ id, label, wallpaper: config.general.linkScreens ? structuredClone(profiles[0]?.wallpaper ?? { mode: "system" }) : { mode: "system" }, widgets: [] });
       matched.add(profiles.length - 1);
     }
   }
@@ -86,7 +86,13 @@ export const updateDisplayConfig = (config, id, update) => {
   const { general, layout, wallpaper, widgets } = update(displayConfig(config, id));
   const profiles = [...config.displays];
   profiles[index] = { ...profiles[index], layout, wallpaper, widgets };
+  if (general.linkScreens) {
+    for (let i = 0; i < profiles.length; i++) {
+      if (i !== index) profiles[i] = { ...profiles[i], wallpaper: structuredClone(wallpaper) };
+    }
+  }
   return { ...config, general, displays: profiles };
+
 };
 
 /** A desktop video needs a configured local source. */

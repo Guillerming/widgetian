@@ -154,3 +154,22 @@ describe("per-display configuration", () => {
     assert.deepEqual(centeredBounds(secondary, 1000, 740), { x: -1100, y: -300, width: 1000, height: 680 });
   });
 });
+
+test("linked screens share wallpaper changes while preserving their own widgets and layout", () => {
+  const initial = syncDisplayProfiles(normalizeConfig({}), displays, 1);
+  const configured = updateDisplayConfig(initial, 2, (profile) => ({
+    ...profile, layout: { ...profile.layout, columns: 2 }, wallpaper: { ...profile.wallpaper, mode: "cloud-surfing", cloudTime: "sync" },
+    general: { ...profile.general, linkScreens: true },
+  }));
+  assert.equal(displayConfig(configured, 1).wallpaper.mode, "cloud-surfing");
+  assert.equal(displayConfig(configured, 1).wallpaper.cloudTime, "sync");
+  assert.equal(displayConfig(configured, 2).layout.columns, 2);
+  assert.notEqual(displayConfig(configured, 1).layout.columns, 2);
+  const changed = updateDisplayConfig(configured, 1, (profile) => ({ ...profile, wallpaper: { ...profile.wallpaper, cloudTime: "noon" } }));
+  assert.equal(displayConfig(changed, 2).wallpaper.cloudTime, "noon");
+  const extended = syncDisplayProfiles(changed, [...displays, { id: 3, label: "Third" }], 1);
+  assert.equal(displayConfig(extended, 3).wallpaper.cloudTime, "noon");
+  const unlinked = updateDisplayConfig(changed, 2, (profile) => ({ ...profile, general: { ...profile.general, linkScreens: false }, wallpaper: { ...profile.wallpaper, cloudTime: "night" } }));
+  assert.equal(displayConfig(unlinked, 1).wallpaper.cloudTime, "noon");
+  assert.equal(displayConfig(unlinked, 2).wallpaper.cloudTime, "night");
+});
