@@ -23,6 +23,8 @@ const capturePage = async (folder, page) => {
     paintWhenInitiallyHidden: true,
     webPreferences: webPreferences({ backgroundThrottling: false }),
   });
+  // Settings pages call IPC that only settings windows may use.
+  if (page.name === "settings") window.kind = "settings";
   window.webContents.on("console-message", (event) => {
     const { level, message, sourceId, lineNumber } = event;
     const where = String(sourceId ?? "").split("/").slice(-2).join("/");

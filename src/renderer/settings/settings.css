@@ -445,6 +445,12 @@ button:disabled { opacity: 0.45; }
 .palette-tile:disabled { cursor: default; }
 .palette-tile:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1), 0 0 0 1px var(--accent); }
 
+/* ---------- Bring widgets from other setups ---------- */
+.bring-list { display: grid; gap: 14px; }
+.bring-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.bring-head small { margin-left: 8px; color: var(--text-2); }
+.palette-tile small { font-weight: 400; color: var(--text-2); }
+
 /* ---------- Scripts ---------- */
 .code-editor { min-height: 240px; tab-size: 2; white-space: pre; overflow-x: auto; }
 .code-editor::-webkit-scrollbar-corner { background: transparent; }

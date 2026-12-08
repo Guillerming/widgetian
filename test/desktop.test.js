@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { emptiestColumn, createWidget, insertWidget, normalizeConfig } from "../src/shared/config.js";
 import { levelFor, planFor } from "../src/main/desktop-icons-plan.js";
-import { centeredBounds, displayConfig, drawsWallpaper, syncDisplayProfiles, updateDisplayConfig, widgetDisplays, widgetsBounds } from "../src/main/displays.js";
+import { centeredBounds, displayConfig, drawsWallpaper, syncDisplayProfiles, updateDisplayConfig, widgetDisplays, widgetSources, widgetsBounds } from "../src/main/displays.js";
 import { mergeSettings } from "../src/shared/settings-merge.js";
 import { cleanRects, isInside } from "../src/main/hit-test.js";
 
@@ -172,4 +172,62 @@ test("linked screens share wallpaper changes while preserving their own widgets 
   const unlinked = updateDisplayConfig(changed, 2, (profile) => ({ ...profile, general: { ...profile.general, linkScreens: false }, wallpaper: { ...profile.wallpaper, cloudTime: "night" } }));
   assert.equal(displayConfig(unlinked, 1).wallpaper.cloudTime, "noon");
   assert.equal(displayConfig(unlinked, 2).wallpaper.cloudTime, "night");
+});
+
+describe("setups of screens", () => {
+  const laptop = { id: 1, label: "Color LCD" };
+  const home = { id: 2, label: "LS24A600U" };
+  const office = { id: 3, label: "DELL U2720Q" };
+  const withWidgets = (config, id, types) =>
+    updateDisplayConfig(config, id, (profile) => ({ ...profile, widgets: types.map((type, i) => createWidget(type, 1, i + 1, `${type}-${id}`)) }));
+  const types = (config, id) => displayConfig(config, id).widgets.map(({ type }) => type);
+
+  test("each combination of screens keeps its own widgets and comes back", () => {
+    let config = syncDisplayProfiles(normalizeConfig({}), [laptop, home], 1, 1);
+    config = withWidgets(config, 1, ["clock"]);
+    config = withWidgets(config, 2, ["weather"]);
+    // A new setup starts from what the screen showed last time…
+    config = syncDisplayProfiles(config, [home], 2, 2);
+    assert.deepEqual(types(config, 2), ["weather"]);
+    // …and then changes on its own.
+    config = withWidgets(config, 2, ["todo"]);
+    config = syncDisplayProfiles(config, [office], 3, 3);
+    config = withWidgets(config, 3, ["music"]);
+    config = syncDisplayProfiles(config, [laptop, home], 1, 4);
+    assert.deepEqual(types(config, 1), ["clock"]);
+    assert.deepEqual(types(config, 2), ["weather"]);
+    config = syncDisplayProfiles(config, [home], 2, 5);
+    assert.deepEqual(types(config, 2), ["todo"]);
+    config = syncDisplayProfiles(config, [office], 3, 6);
+    assert.deepEqual(types(config, 3), ["music"]);
+  });
+
+  test("a synced config is returned unchanged", () => {
+    const config = syncDisplayProfiles(normalizeConfig({}), [laptop, home], 1, 1);
+    assert.equal(syncDisplayProfiles(config, [laptop, home], 1, 2), config);
+  });
+
+  test("lists widgets left on screens that are not connected, once", () => {
+    let config = syncDisplayProfiles(normalizeConfig({}), [laptop, home], 1, 1);
+    config = withWidgets(config, 1, ["clock", "status"]);
+    config = withWidgets(config, 2, ["weather"]);
+    config = syncDisplayProfiles(config, [home], 2, 2);
+    const sources = widgetSources(config, 2);
+    assert.deepEqual(sources.map(({ screen }) => screen), ["Color LCD"]);
+    assert.deepEqual(sources[0].widgets.map(({ type }) => type), ["clock", "status"]);
+    assert.match(sources[0].setup, /Color LCD \+ LS24A600U/);
+  });
+
+  test("new setups start from profiles saved before setups existed", () => {
+    const old = normalizeConfig({ displays: [
+      { id: 2, label: "LS24A600U", widgets: [createWidget("weather", 1, 1, "w")] },
+      { id: 1, label: "Color LCD", widgets: [createWidget("clock", 1, 1, "c")] },
+    ] });
+    const alone = syncDisplayProfiles(old, [laptop], 1, 1);
+    assert.deepEqual(types(alone, 1), ["clock"]);
+    const both = syncDisplayProfiles(alone, [laptop, home], 1, 2);
+    assert.deepEqual(types(both, 1), ["clock"]);
+    assert.deepEqual(types(both, 2), ["weather"]);
+    assert.equal(widgetSources(alone, 1).find(({ screen }) => screen === "LS24A600U").setup, "Saved by an earlier version");
+  });
 });

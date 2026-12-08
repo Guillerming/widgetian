@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld("widgetian", {
   setHotRects: (rects) => ipcRenderer.send("desktop:hot-rects", rects),
   identifyDisplay: () => call("display:identify"),
   listDisplays: () => call("display:list"),
+  widgetSources: () => call("display:widget-sources"),
   selectDisplay: (id) => call("display:select", id),
   onDisplaysChanged: subscribe("display:list-changed"),
   onDisplaySelectRequested: subscribe("display:request-select"),

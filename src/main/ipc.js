@@ -3,7 +3,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, screen, shell } from "electron";
 import { updateWidgetSettings } from "../shared/config.js";
 import { mergeSettings } from "../shared/settings-merge.js";
-import { displayConfig, updateDisplayConfig } from "./displays.js";
+import { displayConfig, updateDisplayConfig, widgetSources } from "./displays.js";
 import { gradientsOf } from "../shared/wallpaper-themes.js";
 import { PRODUCT } from "./product.js";
 import { resourceFile } from "./resources.js";
@@ -231,6 +231,10 @@ export const registerIpc = ({ store }) => {
     requireSettings(event);
     const displays = selectSettingsDisplay(event.sender, id);
     return { ...displays, config: scoped(event) };
+  });
+  handle("display:widget-sources", (event) => {
+    requireSettings(event);
+    return widgetSources(store.get(), displayIdFor(event.sender));
   });
   handle("display:identify", (event) => {
     requireSettings(event);

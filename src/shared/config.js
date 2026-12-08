@@ -211,6 +211,8 @@ export const normalizeConfig = (raw) => {
     ? { displays: given.displays.filter((entry) => isObject(entry) && Number.isSafeInteger(entry.id)).map((entry) => ({
         id: entry.id,
         label: text(entry.label),
+        ...(typeof entry.setup === "string" && entry.setup && { setup: entry.setup }),
+        ...(Number.isFinite(entry.seen) && { seen: entry.seen }),
         ...normalizeProfile(entry),
       })) }
     : normalizeProfile(given, true);
