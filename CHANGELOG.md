@@ -3,7 +3,7 @@
 What changed in each version of Widgetian. The newest comes first; each release on GitHub uses its
 section as release notes (`npm run release-notes`).
 
-## Unreleased
+## 0.5.0 (2026-12-08)
 
 - **Screen setups.** Widgetian remembers widgets for each combination of screens (laptop alone, laptop + monitor, the office monitor…). A new combination starts from what each screen showed last time.
 - **Bring widgets from other setups.** Layout lists the widgets left on screens that are not connected now, so you can copy them, settings included, to the current screen.
