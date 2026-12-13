@@ -30,6 +30,11 @@ const CFDictionaryCreate = coreFoundation.func(
 const CFArrayGetCount = coreFoundation.func("long CFArrayGetCount(void *array)");
 const CFArrayGetValueAtIndex = coreFoundation.func("void *CFArrayGetValueAtIndex(void *array, long index)");
 const CFRelease = coreFoundation.func("void CFRelease(void *object)");
+// CFRelease(NULL) aborts the whole app, so every release goes through this check. Widgetian crashed
+// that way three times in December 2026, each time as the display switched on or off.
+const release = (object) => {
+  if (object && koffi.address(object) !== 0n) CFRelease(object);
+};
 const KEY_CALLBACKS = coreFoundation.symbol("kCFTypeDictionaryKeyCallBacks", "void");
 const VALUE_CALLBACKS = coreFoundation.symbol("kCFTypeDictionaryValueCallBacks", "void");
 
@@ -80,17 +85,17 @@ const temperatureSensors = () => {
   const matching = CFDictionaryCreate(null, keys, values, 2, KEY_CALLBACKS, VALUE_CALLBACKS);
   const client = IOHIDEventSystemClientCreate(null);
   const services = client ? (IOHIDEventSystemClientSetMatching(client, matching), IOHIDEventSystemClientCopyServices(client)) : null;
-  [...keys, ...values, matching].forEach((object) => CFRelease(object));
-  if (!services) return sensors;
+  [...keys, ...values, matching].forEach((object) => release(object));
+  if (!services || koffi.address(services) === 0n) return sensors;
   const productKey = cfString("Product");
   for (let index = 0; index < CFArrayGetCount(services); index += 1) {
     const service = CFArrayGetValueAtIndex(services, index);
     const product = IOHIDServiceClientCopyProperty(service, productKey);
-    if (!product) continue;
+    if (!product || koffi.address(product) === 0n) continue;
     sensors.push({ name: textOf(product), service });
-    CFRelease(product);
+    release(product);
   }
-  CFRelease(productKey);
+  release(productKey);
   return sensors;
 };
 
@@ -109,9 +114,9 @@ export const readTemperatures = async (pattern) => {
   const readings = [];
   for (const { name, service } of temperatureSensors().filter((sensor) => pattern.test(sensor.name))) {
     const event = await copyEvent(service);
-    if (!event) continue;
+    if (!event || koffi.address(event) === 0n) continue;
     readings.push({ name, celsius: IOHIDEventGetFloatValue(event, TEMPERATURE_FIELD) });
-    CFRelease(event);
+    release(event);
   }
   return readings;
 };

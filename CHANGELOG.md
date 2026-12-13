@@ -3,6 +3,10 @@
 What changed in each version of Widgetian. The newest comes first; each release on GitHub uses its
 section as release notes (`npm run release-notes`).
 
+## 0.5.1 (2026-12-13)
+
+- **No more sudden quits.** Widgetian could close without warning when the display switched on or off, while the System widget was reading temperatures. Fixed.
+
 ## 0.5.0 (2026-12-08)
 
 - **Screen setups.** Widgetian remembers widgets for each combination of screens (laptop alone, laptop + monitor, the office monitor…). A new combination starts from what each screen showed last time.
