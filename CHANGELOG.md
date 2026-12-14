@@ -3,6 +3,10 @@
 What changed in each version of Widgetian. The newest comes first; each release on GitHub uses its
 section as release notes (`npm run release-notes`).
 
+## 0.5.2 (2026-12-14)
+
+- **Sensors in their own process.** 0.5.1 could still quit when the display switched off. CPU temperature and disk space are now read in a separate background process: if a reading fails there, Widgetian keeps running and starts the reader again.
+
 ## 0.5.1 (2026-12-13)
 
 - **No more sudden quits.** Widgetian could close without warning when the display switched on or off, while the System widget was reading temperatures. Fixed.

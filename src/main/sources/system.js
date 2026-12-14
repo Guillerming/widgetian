@@ -1,6 +1,6 @@
 // System: CPU load per core and temperature, memory as Activity Monitor counts it, and free disk space
 // as Finder counts it. Parsing and arithmetic are pure and tested in test/system.test.js; temperature
-// and volumes come from mac-sensors.js (koffi), imported lazily so the tests run in plain Node.
+// and volumes come from mac-sensors.js (koffi), read in a separate process through sensor-client.js.
 import { execFile } from "node:child_process";
 import os from "node:os";
 import { promisify } from "node:util";
@@ -141,16 +141,16 @@ const readMemory = async () => {
   return { ...parseVmStat(vm.stdout, os.totalmem()), ...parseSwapAndPressure(swap.stdout) };
 };
 
-const readVolumes = (native) => {
+const readVolumes = async (sensors) => {
   if (Date.now() - volumesCache.at < VOLUMES_TTL_MS) return volumesCache.value;
-  const value = sortVolumes(native.readVolumes().filter((volume) => !volume.readOnly && volume.total > 0));
+  const value = sortVolumes((await sensors.readVolumes()).filter((volume) => !volume.readOnly && volume.total > 0));
   volumesCache = { at: Date.now(), value };
   return value;
 };
 
-const readCpuTemperature = async (native) => {
+const readCpuTemperature = async (sensors) => {
   const either = new RegExp(CPU_SENSORS.map((pattern) => pattern.source).join("|"));
-  return cpuTemperature(await native.readTemperatures(either));
+  return cpuTemperature(await sensors.readTemperatures(either));
 };
 
 /** A reading that failed shows as missing (null) instead of breaking the whole widget. */
@@ -167,13 +167,13 @@ const thermalState = async () => {
 };
 
 export const readSystem = async () => {
-  const native = await import("./mac-sensors.js");
+  const sensors = await (await import("./sensor-client.js")).sensorClient();
   const [cpu, info, celsius, memory, volumes, thermal] = await Promise.all([
     readCpu(),
     readChip(),
-    orNull("the temperature", readCpuTemperature(native)),
+    orNull("the temperature", readCpuTemperature(sensors)),
     orNull("memory", readMemory()),
-    orNull("volumes", Promise.resolve().then(() => readVolumes(native))),
+    orNull("volumes", readVolumes(sensors)),
     thermalState(),
   ]);
   return {
